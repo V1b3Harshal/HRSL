@@ -19,6 +19,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.ui.draw.clip
+import kotlinx.coroutines.launch
+import com.v1b3.hrsl.core.subtitles.OnlineSubtitle
+import com.v1b3.hrsl.core.subtitles.OnlineSubtitleManager
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -84,7 +89,11 @@ enum class AspectRatioMode(val label: String, val mode: Int) {
 }
 
 @OptIn(UnstableApi::class)
-private fun buildStreamMediaSource(context: Context, item: StreamItem): MediaSource {
+private fun buildStreamMediaSource(
+    context: Context,
+    item: StreamItem,
+    extraSubtitles: List<MediaItem.SubtitleConfiguration> = emptyList()
+): MediaSource {
     val mergedHeaders = item.headers.toMutableMap()
 
     // 1. Inject WebView CookieManager cookies from both net52.cc and stream host
@@ -134,28 +143,22 @@ private fun buildStreamMediaSource(context: Context, item: StreamItem): MediaSou
 
     val dataSourceFactory = DefaultDataSource.Factory(context, okHttpDataSourceFactory)
 
+    val mediaItemBuilder = MediaItem.Builder()
+        .setUri(Uri.parse(item.url))
+        .setSubtitleConfigurations(extraSubtitles)
+
     return when {
         item.format.equals("DASH", ignoreCase = true) || item.url.contains(".mpd") -> {
             DashMediaSource.Factory(dataSourceFactory)
-                .createMediaSource(
-                    MediaItem.Builder()
-                        .setUri(Uri.parse(item.url))
-                        .setMimeType(MimeTypes.APPLICATION_MPD)
-                        .build()
-                )
+                .createMediaSource(mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_MPD).build())
         }
         item.format.equals("M3U8", ignoreCase = true) || item.url.contains(".m3u8") -> {
             HlsMediaSource.Factory(dataSourceFactory)
-                .createMediaSource(
-                    MediaItem.Builder()
-                        .setUri(Uri.parse(item.url))
-                        .setMimeType(MimeTypes.APPLICATION_M3U8)
-                        .build()
-                )
+                .createMediaSource(mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8).build())
         }
         else -> {
             ProgressiveMediaSource.Factory(dataSourceFactory)
-                .createMediaSource(MediaItem.fromUri(Uri.parse(item.url)))
+                .createMediaSource(mediaItemBuilder.build())
         }
     }
 }
@@ -193,6 +196,26 @@ fun Media3PlayerSurface(
 
     var audioTracks by remember { mutableStateOf<List<PlayerTrack>>(emptyList()) }
     var subtitleTracks by remember { mutableStateOf<List<PlayerTrack>>(emptyList()) }
+    val scope = rememberCoroutineScope()
+    var activeSubtitles by remember { mutableStateOf<List<MediaItem.SubtitleConfiguration>>(emptyList()) }
+
+    // Online Subtitles State
+    var showOnlineSubDialog by remember { mutableStateOf(false) }
+    var onlineSubQuery by remember { mutableStateOf(title) }
+    var onlineSubResults by remember { mutableStateOf<List<OnlineSubtitle>>(emptyList()) }
+    var isSearchingOnlineSubs by remember { mutableStateOf(false) }
+    var isDownloadingSub by remember { mutableStateOf(false) }
+    var selectedOnlineSubLang by remember { mutableStateOf("All") }
+    var onlineSubSearchTriggered by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showOnlineSubDialog) {
+        if (showOnlineSubDialog && !onlineSubSearchTriggered) {
+            onlineSubSearchTriggered = true
+            isSearchingOnlineSubs = true
+            onlineSubResults = OnlineSubtitleManager.searchSubtitles(onlineSubQuery)
+            isSearchingOnlineSubs = false
+        }
+    }
     var currentSpeed by remember { mutableFloatStateOf(1.0f) }
     var currentAspectMode by remember { mutableStateOf(AspectRatioMode.FIT) }
 
@@ -287,7 +310,7 @@ fun Media3PlayerSurface(
         val resumePos = exoPlayer.currentPosition
         val wasPlaying = isPlaying
         currentStreamIndex = index
-        exoPlayer.setMediaSource(buildStreamMediaSource(context, streams[index]))
+        exoPlayer.setMediaSource(buildStreamMediaSource(context, streams[index], activeSubtitles))
         exoPlayer.seekTo(resumePos)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = wasPlaying
@@ -304,8 +327,11 @@ fun Media3PlayerSurface(
         }
     }
 
-    // Lifecycle handling (pause on background, release on exit)
+    // Lifecycle handling (auto-landscape on enter, restore orientation, pause on background, release on exit)
     DisposableEffect(lifecycleOwner, exoPlayer) {
+        val originalOrientation = activity?.requestedOrientation ?: android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> exoPlayer.pause()
@@ -315,6 +341,7 @@ fun Media3PlayerSurface(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            activity?.requestedOrientation = originalOrientation
             lifecycleOwner.lifecycle.removeObserver(observer)
             exoPlayer.release()
         }
@@ -727,6 +754,44 @@ fun Media3PlayerSurface(
             title = { Text(text = "Select Subtitles", color = Color.White) },
             text = {
                 LazyColumn {
+                    // Search Subtitles on Web Action
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showSubtitleDialog = false
+                                    showOnlineSubDialog = true
+                                }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Public,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "Search Subtitles on Web",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp
+                                )
+                                Text(
+                                    text = "Download .srt from SubSource / Web",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    }
                     // Option to turn off
                     item {
                         Row(
@@ -792,6 +857,194 @@ fun Media3PlayerSurface(
             },
             confirmButton = {
                 TextButton(onClick = { showSubtitleDialog = false }) {
+                    Text(text = "Close", color = MaterialTheme.colorScheme.primary)
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.surface
+        )
+    }
+    // Online Subtitles Search & Download Dialog
+    if (showOnlineSubDialog) {
+        AlertDialog(
+            onDismissRequest = { showOnlineSubDialog = false },
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(text = "Online Subtitles", color = Color.White, fontWeight = FontWeight.Bold)
+                    if (isDownloadingSub) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            strokeWidth = 2.dp
+                        )
+                    }
+                }
+            },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = onlineSubQuery,
+                        onValueChange = { onlineSubQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        placeholder = { Text("Search title...", color = Color.Gray) },
+                        trailingIcon = {
+                            IconButton(onClick = {
+                                scope.launch {
+                                    isSearchingOnlineSubs = true
+                                    onlineSubResults = OnlineSubtitleManager.searchSubtitles(onlineSubQuery)
+                                    isSearchingOnlineSubs = false
+                                }
+                            }) {
+                                Icon(Icons.Default.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    if (isSearchingOnlineSubs) {
+                        Box(modifier = Modifier.fillMaxWidth().height(140.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                        }
+                    } else if (onlineSubResults.isEmpty()) {
+                        Box(modifier = Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "No subtitles found. Try editing the title search.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 13.sp
+                            )
+                        }
+                    } else {
+                        val languages = remember(onlineSubResults) {
+                            listOf("All") + onlineSubResults.map { it.language }.distinct().sorted()
+                        }
+
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                        ) {
+                            items(languages) { lang ->
+                                FilterChip(
+                                    selected = selectedOnlineSubLang == lang,
+                                    onClick = { selectedOnlineSubLang = lang },
+                                    label = { Text(text = lang, fontSize = 12.sp) }
+                                )
+                            }
+                        }
+
+                        val filteredResults = remember(onlineSubResults, selectedOnlineSubLang) {
+                            if (selectedOnlineSubLang == "All") onlineSubResults
+                            else onlineSubResults.filter { it.language.equals(selectedOnlineSubLang, ignoreCase = true) }
+                        }
+
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(filteredResults) { sub ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                        .clickable {
+                                            if (!isDownloadingSub) {
+                                                scope.launch {
+                                                    isDownloadingSub = true
+                                                    val file = OnlineSubtitleManager.downloadSubtitle(context, sub)
+                                                    isDownloadingSub = false
+                                                    if (file != null) {
+                                                        val subConfig = MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(file))
+                                                            .setMimeType(if (file.name.endsWith(".vtt", ignoreCase = true)) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP)
+                                                            .setLanguage(sub.language.lowercase())
+                                                            .setLabel("${sub.language} (Web)")
+                                                            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                                                            .build()
+
+                                                        activeSubtitles = activeSubtitles + subConfig
+
+                                                        val currentPos = exoPlayer.currentPosition
+                                                        val wasPlaying = exoPlayer.playWhenReady
+                                                        exoPlayer.setMediaSource(
+                                                            buildStreamMediaSource(
+                                                                context,
+                                                                streams[currentStreamIndex],
+                                                                activeSubtitles
+                                                            )
+                                                        )
+                                                        exoPlayer.seekTo(currentPos)
+                                                        exoPlayer.prepare()
+                                                        exoPlayer.playWhenReady = wasPlaying
+
+                                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                                            .setPreferredTextLanguage(sub.language.lowercase())
+                                                            .build()
+
+                                                        gestureIndicatorText = "Subtitles: ${sub.language} (Loaded)"
+                                                        showOnlineSubDialog = false
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = sub.language,
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 14.sp
+                                            )
+                                            if (sub.isHearingImpaired) {
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = "HI",
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier
+                                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = sub.releaseInfo,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Default.Download,
+                                        contentDescription = "Download Subtitle",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showOnlineSubDialog = false }) {
                     Text(text = "Close", color = MaterialTheme.colorScheme.primary)
                 }
             },
