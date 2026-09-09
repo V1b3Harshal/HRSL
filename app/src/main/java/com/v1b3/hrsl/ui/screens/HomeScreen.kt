@@ -165,7 +165,7 @@ fun HomeScreen(
                     item {
                         FeaturedHeroBanner(
                             item = featuredItem,
-                            onPlay = { onPlayFeatured(providerName, featuredItem.url, featuredItem.name) },
+                            onPlay = { onNavigateToDetails(providerName, featuredItem.url) },
                             onClick = { onNavigateToDetails(providerName, featuredItem.url) }
                         )
                         Spacer(modifier = Modifier.height(20.dp))

@@ -84,11 +84,19 @@ fun DetailsScreen(
             }
         } else {
             val resp = loadResponse!!
-            val isTv = resp is TvSeriesLoadResponse
-            val episodes = if (isTv) (resp as TvSeriesLoadResponse).episodes else emptyList()
-            val seasons = remember(episodes) {
-                episodes.mapNotNull { it.season }.distinct().sorted()
+            val rawEpisodes = if (resp is TvSeriesLoadResponse) resp.episodes else emptyList()
+            val rawSeasons = remember(rawEpisodes) {
+                rawEpisodes.mapNotNull { it.season }.distinct().sorted()
             }
+
+            // Accurate Movie vs TV classification (CNCVerse wraps movies in TvSeriesLoadResponse with 1 episode)
+            val isMovie = resp.type == com.lagradost.cloudstream3.TvType.Movie
+                    || resp is MovieLoadResponse
+                    || (rawEpisodes.size <= 1 && rawSeasons.size <= 1)
+            val isTv = !isMovie
+
+            val episodes = if (isTv) rawEpisodes else emptyList()
+            val seasons = if (isTv) rawSeasons else emptyList()
             val filteredEpisodes = remember(episodes, selectedSeason) {
                 if (seasons.isEmpty()) episodes else episodes.filter { it.season == selectedSeason }
             }
@@ -185,11 +193,22 @@ fun DetailsScreen(
                         // Primary Play Button
                         Button(
                             onClick = {
-                                if (resp is MovieLoadResponse) {
-                                    onPlay(providerName, resp.dataUrl, resp.name, 0, 0)
-                                } else if (isTv && episodes.isNotEmpty()) {
+                                if (isMovie) {
+                                    val movieData = when (resp) {
+                                        is MovieLoadResponse -> resp.dataUrl
+                                        is TvSeriesLoadResponse -> resp.episodes.firstOrNull()?.data ?: resp.url
+                                        else -> resp.url
+                                    }
+                                    onPlay(providerName, movieData, resp.name, 0, 0)
+                                } else if (episodes.isNotEmpty()) {
                                     val firstEp = episodes.first()
-                                    onPlay(providerName, firstEp.data, "${resp.name} - ${firstEp.name ?: "Ep 1"}", firstEp.season ?: 1, firstEp.episode ?: 1)
+                                    onPlay(
+                                        providerName,
+                                        firstEp.data,
+                                        "${resp.name} - ${firstEp.name ?: "Ep 1"}",
+                                        firstEp.season ?: 1,
+                                        firstEp.episode ?: 1
+                                    )
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
@@ -206,7 +225,7 @@ fun DetailsScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (isTv) "Play First Episode" else "Play Movie",
+                                text = if (isMovie) "Play Movie" else "Play First Episode",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = Color.White
                             )

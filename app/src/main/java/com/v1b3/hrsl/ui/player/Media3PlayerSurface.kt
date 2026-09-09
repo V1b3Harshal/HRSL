@@ -65,6 +65,16 @@ data class PlayerTrack(
     val isSelected: Boolean
 )
 
+data class VideoQualityTrack(
+    val width: Int,
+    val height: Int,
+    val bitrate: Int,
+    val label: String,
+    val isSelected: Boolean,
+    val trackGroup: androidx.media3.common.TrackGroup? = null,
+    val trackIndex: Int = 0
+)
+
 enum class AspectRatioMode(val label: String, val mode: Int) {
     FIT("Fit (16:9)", AspectRatioFrameLayout.RESIZE_MODE_FIT),
     ZOOM("Zoom (Fill)", AspectRatioFrameLayout.RESIZE_MODE_ZOOM),
@@ -73,13 +83,52 @@ enum class AspectRatioMode(val label: String, val mode: Int) {
 
 @OptIn(UnstableApi::class)
 private fun buildStreamMediaSource(context: Context, item: StreamItem): MediaSource {
-    val okHttpClient = OkHttpClient.Builder()
+    val mergedHeaders = item.headers.toMutableMap()
+
+    // 1. Inject WebView CookieManager cookies from both net52.cc and stream host
+    try {
+        val netmirrorCookies = android.webkit.CookieManager.getInstance().getCookie("https://net52.cc")
+        val streamCookies = android.webkit.CookieManager.getInstance().getCookie(item.url)
+        val combined = listOfNotNull(netmirrorCookies, streamCookies)
+            .filter { it.isNotBlank() }
+            .joinToString("; ")
+        if (combined.isNotBlank()) {
+            val existing = mergedHeaders["Cookie"] ?: mergedHeaders["cookie"]
+            mergedHeaders["Cookie"] = if (existing != null) "$existing; $combined" else combined
+        }
+    } catch (_: Throwable) {}
+
+    // 2. Ensure User-Agent is set
+    if (!mergedHeaders.containsKey("User-Agent") && !mergedHeaders.containsKey("user-agent")) {
+        mergedHeaders["User-Agent"] =
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+    }
+
+    // 3. Use CloudStream's app.baseClient + CNCVerse hd=on m3u8 interceptor
+    val okHttpClient = com.lagradost.cloudstream3.app.baseClient.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .addInterceptor { chain ->
+            val req = chain.request()
+            val urlStr = req.url.toString()
+            if (urlStr.contains(".m3u8")) {
+                val currentCookie = req.header("Cookie") ?: ""
+                val newCookie = if (currentCookie.isBlank()) "hd=on" else if (!currentCookie.contains("hd=on")) "$currentCookie; hd=on" else currentCookie
+                val newReq = req.newBuilder()
+                    .header("Cookie", newCookie)
+                    .build()
+                chain.proceed(newReq)
+            } else {
+                chain.proceed(req)
+            }
+        }
         .build()
 
     val okHttpDataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
-        .setDefaultRequestProperties(item.headers)
+        .setDefaultRequestProperties(mergedHeaders)
+    android.util.Log.i("PlayerDebug", "DEBUG PLAYER: item.url=${item.url} mergedHeaders=$mergedHeaders")
 
     val dataSourceFactory = DefaultDataSource.Factory(context, okHttpDataSourceFactory)
 
@@ -136,6 +185,9 @@ fun Media3PlayerSurface(
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
     var showSpeedDialog by remember { mutableStateOf(false) }
+    var showQualityDialog by remember { mutableStateOf(false) }
+    var videoTracks by remember { mutableStateOf<List<VideoQualityTrack>>(emptyList()) }
+    var selectedQualityLabel by remember { mutableStateOf("Auto") }
 
     var audioTracks by remember { mutableStateOf<List<PlayerTrack>>(emptyList()) }
     var subtitleTracks by remember { mutableStateOf<List<PlayerTrack>>(emptyList()) }
@@ -191,6 +243,7 @@ fun Media3PlayerSurface(
                     override fun onTracksChanged(tracks: Tracks) {
                         val audios = mutableListOf<PlayerTrack>()
                         val subs = mutableListOf<PlayerTrack>()
+                        val vids = mutableListOf<VideoQualityTrack>()
 
                         for (group in tracks.groups) {
                             val type = group.type
@@ -205,12 +258,19 @@ fun Media3PlayerSurface(
                                     audios.add(PlayerTrack(trackId, lang, label, isSelected))
                                 } else if (type == C.TRACK_TYPE_TEXT) {
                                     subs.add(PlayerTrack(trackId, lang, label, isSelected))
+                                } else if (type == C.TRACK_TYPE_VIDEO) {
+                                    val h = format.height
+                                    val w = format.width
+                                    val br = format.bitrate
+                                    val vLabel = if (h > 0) "${h}p" else format.label ?: "Quality ${i + 1}"
+                                    vids.add(VideoQualityTrack(w, h, br, vLabel, isSelected, group.mediaTrackGroup, i))
                                 }
                             }
                         }
 
                         audioTracks = audios
                         subtitleTracks = subs
+                        videoTracks = vids.distinctBy { it.label }.sortedByDescending { it.height }
                     }
                 })
             }
@@ -410,6 +470,15 @@ fun Media3PlayerSurface(
                                 imageVector = Icons.Default.Subtitles,
                                 contentDescription = "Subtitles",
                                 tint = if (subtitleTracks.any { it.isSelected }) MaterialTheme.colorScheme.primary else Color.White
+                            )
+                        }
+
+                        // Video Quality Selector (1080p, 720p, 480p, Auto)
+                        IconButton(onClick = { showQualityDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Default.HighQuality,
+                                contentDescription = "Video Quality",
+                                tint = if (selectedQualityLabel != "Auto") MaterialTheme.colorScheme.primary else Color.White
                             )
                         }
 
@@ -744,6 +813,90 @@ fun Media3PlayerSurface(
             },
             confirmButton = {
                 TextButton(onClick = { showSpeedDialog = false }) {
+                    Text(text = "Close", color = MaterialTheme.colorScheme.primary)
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.surface
+        )
+    }
+
+    // Video Quality Selection Dialog
+    if (showQualityDialog) {
+        AlertDialog(
+            onDismissRequest = { showQualityDialog = false },
+            title = { Text(text = "Video Quality", color = Color.White) },
+            text = {
+                LazyColumn {
+                    // Auto option
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    selectedQualityLabel = "Auto"
+                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                        .buildUpon()
+                                        .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                                        .clearVideoSizeConstraints()
+                                        .build()
+                                    gestureIndicatorText = "Quality: Auto"
+                                    showQualityDialog = false
+                                }
+                                .padding(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(text = "Auto (Recommended)", color = Color.White)
+                            if (selectedQualityLabel == "Auto") {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = "Selected",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+
+                    items(videoTracks) { track ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    selectedQualityLabel = track.label
+                                    val builder = exoPlayer.trackSelectionParameters
+                                        .buildUpon()
+                                        .setMaxVideoSize(track.width, track.height)
+                                        .setMinVideoSize(track.width, track.height)
+                                    if (track.trackGroup != null) {
+                                        builder.setOverrideForType(
+                                            androidx.media3.common.TrackSelectionOverride(
+                                                track.trackGroup,
+                                                listOf(track.trackIndex)
+                                            )
+                                        )
+                                    }
+                                    exoPlayer.trackSelectionParameters = builder.build()
+                                    gestureIndicatorText = "Quality: ${track.label}"
+                                    showQualityDialog = false
+                                }
+                                .padding(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(text = track.label, color = Color.White)
+                            if (selectedQualityLabel == track.label) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = "Selected",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showQualityDialog = false }) {
                     Text(text = "Close", color = MaterialTheme.colorScheme.primary)
                 }
             },
