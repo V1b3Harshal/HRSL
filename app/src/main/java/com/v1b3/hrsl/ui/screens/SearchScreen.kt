@@ -1,7 +1,14 @@
 package com.v1b3.hrsl.ui.screens
 
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
 import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -10,57 +17,90 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.lagradost.cloudstream3.SearchResponse
 import com.v1b3.hrsl.core.plugins.PluginLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
+data class ProviderSearchResult(
+    val item: SearchResponse,
+    val providerName: String
+)
+
 @Composable
 fun SearchScreen(
     onNavigateToDetails: (provider: String, url: String) -> Unit,
     onBack: () -> Unit
 ) {
-    val selectedProvider = PluginLoader.selectedProvider
-    val providerName = selectedProvider?.name ?: ""
-
     var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<SearchResponse>>(emptyList()) }
+    var results by remember { mutableStateOf<List<ProviderSearchResult>>(emptyList()) }
+    var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
+    // Voice Search Intent Launcher
+    val speechLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!spoken.isNullOrBlank()) {
+                query = spoken
+            }
+        }
+    }
 
-    // Debounced search trigger (350ms)
-    LaunchedEffect(query, selectedProvider) {
-        val p = selectedProvider ?: return@LaunchedEffect
+    // Debounced search across ALL active providers concurrently (350ms)
+    LaunchedEffect(query) {
         val trimmed = query.trim()
         if (trimmed.length >= 2) {
             isSearching = true
-            delay(350)
+            delay(300)
             withContext(Dispatchers.IO) {
                 try {
-                    val res = p.search(trimmed)
-                    results = res ?: emptyList()
-                } catch (e: Throwable) {
-                    Log.e("HRSL-SearchScreen", "Search error on ${p.name}", e)
-                    results = emptyList()
+                    suggestions = com.v1b3.hrsl.core.search.SearchSuggestionApi.getSuggestions(trimmed)
+                } catch (_: Throwable) {}
+
+                val collected = mutableListOf<ProviderSearchResult>()
+                val activeProviders = PluginLoader.loadedProviders.toList()
+
+                for (p in activeProviders) {
+                    try {
+                        val res = p.search(trimmed)
+                        res?.forEach { s ->
+                            collected.add(ProviderSearchResult(s, p.name))
+                        }
+                    } catch (e: Throwable) {
+                        Log.w("HRSL-SearchScreen", "Search error on ${p.name}: ${e.message}")
+                    }
                 }
+                results = collected.distinctBy { "${it.providerName}:${it.item.url}" }
                 isSearching = false
             }
         } else if (trimmed.isEmpty()) {
             results = emptyList()
+            suggestions = emptyList()
             isSearching = false
         }
     }
 
     Scaffold(
         topBar = {
-            Row(
+            Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
+                Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
@@ -80,7 +120,7 @@ fun SearchScreen(
                     onValueChange = { query = it },
                     placeholder = {
                         Text(
-                            text = "Search on $providerName...",
+                            text = "Search movies, series across all sources...",
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     },
@@ -92,12 +132,29 @@ fun SearchScreen(
                         )
                     },
                     trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = "" }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { query = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Clear,
+                                        contentDescription = "Clear",
+                                        tint = Color.White
+                                    )
+                                }
+                            }
+                            IconButton(onClick = {
+                                try {
+                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to search...")
+                                    }
+                                    speechLauncher.launch(intent)
+                                } catch (_: Throwable) {}
+                            }) {
                                 Icon(
-                                    imageVector = Icons.Default.Clear,
-                                    contentDescription = "Clear",
-                                    tint = Color.White
+                                    imageVector = Icons.Default.Mic,
+                                    contentDescription = "Voice Search",
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -117,6 +174,27 @@ fun SearchScreen(
                         .padding(end = 8.dp)
                 )
             }
+                if (suggestions.isNotEmpty()) {
+                    androidx.compose.foundation.lazy.LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(suggestions) { s ->
+                            SuggestionChip(
+                                onClick = { query = s },
+                                label = { Text(text = s, fontSize = 12.sp, color = Color.White) },
+                                colors = SuggestionChipDefaults.suggestionChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                ),
+                                border = null,
+                                modifier = Modifier.height(28.dp)
+                            )
+                        }
+                    }
+                }
+            }
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
@@ -132,7 +210,7 @@ fun SearchScreen(
                 )
             } else if (results.isEmpty() && query.trim().length >= 2) {
                 Text(
-                    text = "No titles found for \"$query\" on $providerName",
+                    text = "No titles found for \"$query\"",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.Center)
@@ -145,15 +223,69 @@ fun SearchScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(results) { item ->
-                        SearchMediaCard(
-                            item = item,
-                            onClick = { onNavigateToDetails(providerName, item.url) },
-                            modifier = Modifier.fillMaxWidth()
+                    items(results) { res ->
+                        BadgedSearchCard(
+                            result = res,
+                            onClick = { onNavigateToDetails(res.providerName, res.item.url) }
                         )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+fun BadgedSearchCard(
+    result: ProviderSearchResult,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(175.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            AsyncImage(
+                model = result.item.posterUrl,
+                contentDescription = result.item.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // Provider Availability Badge
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color.Black.copy(alpha = 0.85f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = result.providerName,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Text(
+            text = result.item.name,
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
