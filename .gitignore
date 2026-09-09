@@ -1,0 +1,21 @@
+# Gradle
+.gradle/
+build/
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+captures/
+
+# Local machine SDK paths
+local.properties
+
+# NDK / native build outputs
+.externalNativeBuild/
+cxx/
+
+# Rust build artifacts
+hrsl-core/target/
+
+# Kotlin
+.kotlin/
