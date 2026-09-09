@@ -1,8 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.HRSL" parent="Theme.AppCompat.DayNight.NoActionBar">
+    <style name="Theme.HRSL" parent="Theme.AppCompat.NoActionBar">
         <item name="android:statusBarColor">#000000</item>
         <item name="android:navigationBarColor">#000000</item>
         <item name="android:windowBackground">#0F0F12</item>
+        <item name="android:colorBackground">#0F0F12</item>
+
+        <!-- Ensure Captcha and system dialogs open with dark background -->
+        <item name="android:dialogTheme">@style/Theme.HRSL.Dialog</item>
+        <item name="dialogTheme">@style/Theme.HRSL.Dialog</item>
+    </style>
+
+    <style name="Theme.HRSL.Dialog" parent="Theme.AppCompat.Dialog">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackground">#14141B</item>
+        <item name="android:textColor">#FFFFFF</item>
     </style>
 </resources>

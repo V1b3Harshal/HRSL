@@ -50,6 +50,26 @@ fun SearchScreen(
     onNavigateToDetails: (provider: String, url: String) -> Unit,
     onBack: () -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { context.getSharedPreferences("hrsl_search", android.content.Context.MODE_PRIVATE) }
+    var searchHistory by remember {
+        mutableStateOf(prefs.getStringSet("history", emptySet())?.toList() ?: emptyList())
+    }
+
+    fun addHistory(term: String) {
+        val t = term.trim()
+        if (t.length < 2) return
+        val current = prefs.getStringSet("history", emptySet())?.toMutableSet() ?: mutableSetOf()
+        current.add(t)
+        prefs.edit().putStringSet("history", current).apply()
+        searchHistory = current.toList()
+    }
+
+    fun clearHistory() {
+        prefs.edit().remove("history").apply()
+        searchHistory = emptyList()
+    }
+
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<ProviderSearchResult>>(emptyList()) }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -90,7 +110,11 @@ fun SearchScreen(
                         }
                     }.awaitAll()
                 }
-                results = searchResults.flatten().distinctBy { "${it.providerName}:${it.item.url}" }
+                val distinct = searchResults.flatten().distinctBy { "${it.providerName}:${it.item.url}" }
+                results = distinct
+                if (distinct.isNotEmpty()) {
+                    addHistory(trimmed)
+                }
                 isSearching = false
             }
         } else if (trimmed.isEmpty()) {
@@ -218,6 +242,40 @@ fun SearchScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.Center)
                 )
+            } else if (query.trim().isEmpty() && searchHistory.isNotEmpty()) {
+                Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Recent Searches",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White
+                        )
+                        TextButton(onClick = { clearHistory() }) {
+                            Text(text = "Clear", color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    androidx.compose.foundation.lazy.LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(searchHistory) { hist ->
+                            SuggestionChip(
+                                onClick = { query = hist },
+                                label = { Text(text = hist, color = Color.White) },
+                                colors = SuggestionChipDefaults.suggestionChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                ),
+                                border = null
+                            )
+                        }
+                    }
+                }
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(3),
