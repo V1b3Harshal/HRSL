@@ -36,6 +36,9 @@ import com.v1b3.hrsl.core.plugins.PluginLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 data class ProviderSearchResult(
     val item: SearchResponse,
@@ -74,20 +77,20 @@ fun SearchScreen(
                     suggestions = com.v1b3.hrsl.core.search.SearchSuggestionApi.getSuggestions(trimmed)
                 } catch (_: Throwable) {}
 
-                val collected = mutableListOf<ProviderSearchResult>()
                 val activeProviders = PluginLoader.loadedProviders.toList()
-
-                for (p in activeProviders) {
-                    try {
-                        val res = p.search(trimmed)
-                        res?.forEach { s ->
-                            collected.add(ProviderSearchResult(s, p.name))
+                val searchResults = coroutineScope {
+                    activeProviders.map { p ->
+                        async {
+                            try {
+                                p.search(trimmed)?.map { s -> ProviderSearchResult(s, p.name) } ?: emptyList()
+                            } catch (e: Throwable) {
+                                Log.w("HRSL-SearchScreen", "Search error on ${p.name}: ${e.message}")
+                                emptyList()
+                            }
                         }
-                    } catch (e: Throwable) {
-                        Log.w("HRSL-SearchScreen", "Search error on ${p.name}: ${e.message}")
-                    }
+                    }.awaitAll()
                 }
-                results = collected.distinctBy { "${it.providerName}:${it.item.url}" }
+                results = searchResults.flatten().distinctBy { "${it.providerName}:${it.item.url}" }
                 isSearching = false
             }
         } else if (trimmed.isEmpty()) {
