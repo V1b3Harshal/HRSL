@@ -55,6 +55,9 @@ import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.SingleSampleMediaSource
+import java.io.File
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.v1b3.hrsl.core.model.StreamItem
@@ -81,6 +84,12 @@ data class VideoQualityTrack(
     val trackGroup: androidx.media3.common.TrackGroup? = null,
     val trackIndex: Int = 0
 )
+data class DownloadedWebSubtitle(
+    val id: String,
+    val language: String,
+    val releaseInfo: String,
+    val file: File
+)
 
 enum class AspectRatioMode(val label: String, val mode: Int) {
     FIT("Fit (16:9)", AspectRatioFrameLayout.RESIZE_MODE_FIT),
@@ -91,8 +100,7 @@ enum class AspectRatioMode(val label: String, val mode: Int) {
 @OptIn(UnstableApi::class)
 private fun buildStreamMediaSource(
     context: Context,
-    item: StreamItem,
-    extraSubtitles: List<MediaItem.SubtitleConfiguration> = emptyList()
+    item: StreamItem
 ): MediaSource {
     val mergedHeaders = item.headers.toMutableMap()
 
@@ -143,22 +151,28 @@ private fun buildStreamMediaSource(
 
     val dataSourceFactory = DefaultDataSource.Factory(context, okHttpDataSourceFactory)
 
-    val mediaItemBuilder = MediaItem.Builder()
-        .setUri(Uri.parse(item.url))
-        .setSubtitleConfigurations(extraSubtitles)
-
     return when {
         item.format.equals("DASH", ignoreCase = true) || item.url.contains(".mpd") -> {
             DashMediaSource.Factory(dataSourceFactory)
-                .createMediaSource(mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_MPD).build())
+                .createMediaSource(
+                    MediaItem.Builder()
+                        .setUri(Uri.parse(item.url))
+                        .setMimeType(MimeTypes.APPLICATION_MPD)
+                        .build()
+                )
         }
         item.format.equals("M3U8", ignoreCase = true) || item.url.contains(".m3u8") -> {
             HlsMediaSource.Factory(dataSourceFactory)
-                .createMediaSource(mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8).build())
+                .createMediaSource(
+                    MediaItem.Builder()
+                        .setUri(Uri.parse(item.url))
+                        .setMimeType(MimeTypes.APPLICATION_M3U8)
+                        .build()
+                )
         }
         else -> {
             ProgressiveMediaSource.Factory(dataSourceFactory)
-                .createMediaSource(mediaItemBuilder.build())
+                .createMediaSource(MediaItem.fromUri(Uri.parse(item.url)))
         }
     }
 }
@@ -197,7 +211,8 @@ fun Media3PlayerSurface(
     var audioTracks by remember { mutableStateOf<List<PlayerTrack>>(emptyList()) }
     var subtitleTracks by remember { mutableStateOf<List<PlayerTrack>>(emptyList()) }
     val scope = rememberCoroutineScope()
-    var activeSubtitles by remember { mutableStateOf<List<MediaItem.SubtitleConfiguration>>(emptyList()) }
+    var downloadedSubtitles by remember { mutableStateOf<List<DownloadedWebSubtitle>>(emptyList()) }
+    var selectedWebSubId by remember { mutableStateOf<String?>(null) }
 
     // Online Subtitles State
     var showOnlineSubDialog by remember { mutableStateOf(false) }
@@ -305,13 +320,76 @@ fun Media3PlayerSurface(
      * CloudStream-style source switching: hot-swap the media source mid-playback
      * while resuming at the exact same playback position.
      */
+    fun reloadMediaSourceWithSubtitles(
+        subsList: List<DownloadedWebSubtitle> = downloadedSubtitles,
+        activeId: String? = selectedWebSubId
+    ) {
+        val currentPos = exoPlayer.currentPosition
+        val wasPlaying = exoPlayer.playWhenReady
+
+        val baseSource = buildStreamMediaSource(context, streams[currentStreamIndex])
+        val activeSub = subsList.firstOrNull { it.id == activeId }
+
+        val finalSource = if (activeSub != null && activeSub.file.exists()) {
+            val subConfig = MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(activeSub.file))
+                .setMimeType(if (activeSub.file.name.endsWith(".vtt", ignoreCase = true)) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP)
+                .setLanguage(activeSub.language.lowercase())
+                .setLabel("${activeSub.language} (Web)")
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .build()
+
+            val subMediaSource = SingleSampleMediaSource.Factory(DefaultDataSource.Factory(context))
+                .createMediaSource(subConfig, C.TIME_UNSET)
+
+            MergingMediaSource(baseSource, subMediaSource)
+        } else {
+            baseSource
+        }
+
+        exoPlayer.setMediaSource(finalSource, currentPos)
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = wasPlaying
+
+        if (activeSub != null) {
+            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .setPreferredTextLanguage(activeSub.language.lowercase())
+                .build()
+            gestureIndicatorText = "Subtitles: ${activeSub.language} (Active)"
+        } else {
+            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+            gestureIndicatorText = "Subtitles: Off"
+        }
+    }
+
     fun switchToSource(index: Int) {
         if (index !in streams.indices || index == currentStreamIndex) return
         val resumePos = exoPlayer.currentPosition
         val wasPlaying = isPlaying
         currentStreamIndex = index
-        exoPlayer.setMediaSource(buildStreamMediaSource(context, streams[index], activeSubtitles))
-        exoPlayer.seekTo(resumePos)
+
+        val baseSource = buildStreamMediaSource(context, streams[index])
+        val activeSub = downloadedSubtitles.firstOrNull { it.id == selectedWebSubId }
+
+        val finalSource = if (activeSub != null && activeSub.file.exists()) {
+            val subConfig = MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(activeSub.file))
+                .setMimeType(if (activeSub.file.name.endsWith(".vtt", ignoreCase = true)) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP)
+                .setLanguage(activeSub.language.lowercase())
+                .setLabel("${activeSub.language} (Web)")
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .build()
+
+            val subMediaSource = SingleSampleMediaSource.Factory(DefaultDataSource.Factory(context))
+                .createMediaSource(subConfig, C.TIME_UNSET)
+
+            MergingMediaSource(baseSource, subMediaSource)
+        } else {
+            baseSource
+        }
+
+        exoPlayer.setMediaSource(finalSource, resumePos)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = wasPlaying
         val q = streams[index].quality
@@ -398,6 +476,10 @@ fun Media3PlayerSurface(
                     player = exoPlayer
                     useController = false
                     resizeMode = currentAspectMode.mode
+                    subtitleView?.apply {
+                        setUserDefaultStyle()
+                        setUserDefaultTextSize()
+                    }
                     layoutParams = FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
@@ -792,23 +874,133 @@ fun Media3PlayerSurface(
                             modifier = Modifier.padding(vertical = 4.dp)
                         )
                     }
+                    // Section 1: Downloaded from Web (if any exist)
+                    if (downloadedSubtitles.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "Downloaded from Web",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
+                            )
+                        }
+
+                        items(downloadedSubtitles) { webSub ->
+                            val isChosen = selectedWebSubId == webSub.id
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (isChosen) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                                        else Color.Transparent
+                                    )
+                                    .clickable {
+                                        selectedWebSubId = webSub.id
+                                        reloadMediaSourceWithSubtitles(downloadedSubtitles, webSub.id)
+                                        showSubtitleDialog = false
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Public,
+                                        contentDescription = null,
+                                        tint = if (isChosen) MaterialTheme.colorScheme.primary else Color.Gray,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            text = "${webSub.language} (Web)",
+                                            color = Color.White,
+                                            fontWeight = if (isChosen) FontWeight.Bold else FontWeight.Normal,
+                                            fontSize = 14.sp
+                                        )
+                                        Text(
+                                            text = webSub.releaseInfo,
+                                            color = Color.Gray,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (isChosen) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "Active",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            try { webSub.file.delete() } catch (_: Throwable) {}
+                                            val remaining = downloadedSubtitles.filter { it.id != webSub.id }
+                                            downloadedSubtitles = remaining
+                                            if (selectedWebSubId == webSub.id) {
+                                                selectedWebSubId = null
+                                                reloadMediaSourceWithSubtitles(remaining, null)
+                                            }
+                                            gestureIndicatorText = "Removed ${webSub.language} Subtitle"
+                                        },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = "Delete",
+                                            tint = Color.Red.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    // Section 2: Stream Tracks
+                    item {
+                        Text(
+                            text = "Stream Tracks",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = Color.LightGray,
+                            modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
+                        )
+                    }
+
                     // Option to turn off
                     item {
+                        val isOff = selectedWebSubId == null && !subtitleTracks.any { it.isSelected }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                                        .buildUpon()
-                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                                        .build()
+                                    selectedWebSubId = null
+                                    reloadMediaSourceWithSubtitles(downloadedSubtitles, null)
                                     showSubtitleDialog = false
                                 }
                                 .padding(vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(text = "Off", color = Color.White)
-                            if (!subtitleTracks.any { it.isSelected }) {
+                            if (isOff) {
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = "Selected",
@@ -823,6 +1015,8 @@ fun Media3PlayerSurface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
+                                    selectedWebSubId = null
+                                    reloadMediaSourceWithSubtitles(downloadedSubtitles, null)
                                     val builder = exoPlayer.trackSelectionParameters.buildUpon()
                                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                                     if (track.language != null) {
@@ -841,10 +1035,11 @@ fun Media3PlayerSurface(
                                     showSubtitleDialog = false
                                 }
                                 .padding(vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(text = track.label, color = Color.White)
-                            if (track.isSelected) {
+                            if (selectedWebSubId == null && track.isSelected) {
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = "Selected",
@@ -964,34 +1159,16 @@ fun Media3PlayerSurface(
                                                     val file = OnlineSubtitleManager.downloadSubtitle(context, sub)
                                                     isDownloadingSub = false
                                                     if (file != null) {
-                                                        val subConfig = MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(file))
-                                                            .setMimeType(if (file.name.endsWith(".vtt", ignoreCase = true)) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP)
-                                                            .setLanguage(sub.language.lowercase())
-                                                            .setLabel("${sub.language} (Web)")
-                                                            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                                                            .build()
-
-                                                        activeSubtitles = activeSubtitles + subConfig
-
-                                                        val currentPos = exoPlayer.currentPosition
-                                                        val wasPlaying = exoPlayer.playWhenReady
-                                                        exoPlayer.setMediaSource(
-                                                            buildStreamMediaSource(
-                                                                context,
-                                                                streams[currentStreamIndex],
-                                                                activeSubtitles
-                                                            )
+                                                        val newSub = DownloadedWebSubtitle(
+                                                            id = "${sub.language}_${System.currentTimeMillis()}",
+                                                            language = sub.language,
+                                                            releaseInfo = sub.releaseInfo,
+                                                            file = file
                                                         )
-                                                        exoPlayer.seekTo(currentPos)
-                                                        exoPlayer.prepare()
-                                                        exoPlayer.playWhenReady = wasPlaying
-
-                                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                                                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                                            .setPreferredTextLanguage(sub.language.lowercase())
-                                                            .build()
-
-                                                        gestureIndicatorText = "Subtitles: ${sub.language} (Loaded)"
+                                                        val updatedList = downloadedSubtitles + newSub
+                                                        downloadedSubtitles = updatedList
+                                                        selectedWebSubId = newSub.id
+                                                        reloadMediaSourceWithSubtitles(updatedList, newSub.id)
                                                         showOnlineSubDialog = false
                                                     }
                                                 }
