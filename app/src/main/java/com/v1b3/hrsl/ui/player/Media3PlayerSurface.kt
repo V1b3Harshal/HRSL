@@ -259,7 +259,7 @@ fun Media3PlayerSurface(
 
     // Initialize ExoPlayer with NextLib FFmpeg decoders
     val exoPlayer = remember(streams) {
-        val renderersFactory = NextRenderersFactory(context)
+        val renderersFactory = FixedNextRenderersFactory(context)
             .setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
         ExoPlayer.Builder(context, renderersFactory)
