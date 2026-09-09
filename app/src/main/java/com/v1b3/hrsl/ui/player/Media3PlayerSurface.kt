@@ -62,7 +62,9 @@ data class PlayerTrack(
     val id: String,
     val language: String?,
     val label: String,
-    val isSelected: Boolean
+    val isSelected: Boolean,
+    val trackGroup: androidx.media3.common.TrackGroup? = null,
+    val trackIndex: Int = 0
 )
 
 data class VideoQualityTrack(
@@ -255,9 +257,9 @@ fun Media3PlayerSurface(
                                 val isSelected = group.isTrackSelected(i)
 
                                 if (type == C.TRACK_TYPE_AUDIO) {
-                                    audios.add(PlayerTrack(trackId, lang, label, isSelected))
+                                    audios.add(PlayerTrack(trackId, lang, label, isSelected, group.mediaTrackGroup, i))
                                 } else if (type == C.TRACK_TYPE_TEXT) {
-                                    subs.add(PlayerTrack(trackId, lang, label, isSelected))
+                                    subs.add(PlayerTrack(trackId, lang, label, isSelected, group.mediaTrackGroup, i))
                                 } else if (type == C.TRACK_TYPE_VIDEO) {
                                     val h = format.height
                                     val w = format.width
@@ -676,12 +678,20 @@ fun Media3PlayerSurface(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
+                                        val builder = exoPlayer.trackSelectionParameters.buildUpon()
                                         if (track.language != null) {
-                                            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                                                .buildUpon()
-                                                .setPreferredAudioLanguage(track.language)
-                                                .build()
+                                            builder.setPreferredAudioLanguage(track.language)
                                         }
+                                        if (track.trackGroup != null) {
+                                            builder.setOverrideForType(
+                                                androidx.media3.common.TrackSelectionOverride(
+                                                    track.trackGroup,
+                                                    listOf(track.trackIndex)
+                                                )
+                                            )
+                                        }
+                                        exoPlayer.trackSelectionParameters = builder.build()
+                                        gestureIndicatorText = "Audio: ${track.label}"
                                         showAudioDialog = false
                                     }
                                     .padding(vertical = 12.dp),
@@ -748,11 +758,21 @@ fun Media3PlayerSurface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                                        .buildUpon()
+                                    val builder = exoPlayer.trackSelectionParameters.buildUpon()
                                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                        .setPreferredTextLanguage(track.language)
-                                        .build()
+                                    if (track.language != null) {
+                                        builder.setPreferredTextLanguage(track.language)
+                                    }
+                                    if (track.trackGroup != null) {
+                                        builder.setOverrideForType(
+                                            androidx.media3.common.TrackSelectionOverride(
+                                                track.trackGroup,
+                                                listOf(track.trackIndex)
+                                            )
+                                        )
+                                    }
+                                    exoPlayer.trackSelectionParameters = builder.build()
+                                    gestureIndicatorText = "Subtitles: ${track.label}"
                                     showSubtitleDialog = false
                                 }
                                 .padding(vertical = 12.dp),
