@@ -61,6 +61,7 @@ fun DetailsScreen(
                 if (raw != null && !isLegit) {
                     loadResponse = null
                     isBlocked = true
+                    com.v1b3.hrsl.core.filter.ImdbVerifier.reportBlocked(raw.name, "adult_tags_or_unverified", providerName)
                 } else {
                     loadResponse = raw
                     isBlocked = false

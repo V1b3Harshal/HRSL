@@ -35,6 +35,9 @@ class HrslApplication : Application() {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
                 startedActivities++
+                if (startedActivities == 1) {
+                    PluginLoader.ensureDecrypted(activity)
+                }
             }
 
             override fun onActivityStopped(activity: Activity) {

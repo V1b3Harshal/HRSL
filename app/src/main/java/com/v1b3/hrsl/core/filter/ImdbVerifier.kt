@@ -115,6 +115,30 @@ object ImdbVerifier {
 
         result
     }
+    /**
+     * Reports an unverified or adult title back to the Cloudflare Worker.
+     * The Worker permanently adds this title to the KV blocklist so it is purged everywhere.
+     */
+    suspend fun reportBlocked(title: String, reason: String = "client_filtered", provider: String = "MovieBox") = withContext(Dispatchers.IO) {
+        try {
+            val clean = cleanTitleForCheck(title)
+            memoryCache[clean.lowercase()] = false
+
+            val jsonBody = JSONObject().apply {
+                put("title", clean)
+                put("reason", reason)
+                put("provider", provider)
+            }.toString()
+
+            val req = Request.Builder()
+                .url("$WORKER_BASE/report-blocked")
+                .post(jsonBody.toRequestBody("application/json".toMediaType()))
+                .build()
+
+            httpClient.newCall(req).execute().close()
+            Log.i(TAG, "Successfully reported blocked title to Worker: $clean")
+        } catch (_: Throwable) {}
+    }
 
     private fun cleanTitleForCheck(title: String): String {
         return title
