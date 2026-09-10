@@ -109,18 +109,32 @@ private fun buildStreamMediaSource(
 ): MediaSource {
     val mergedHeaders = item.headers.toMutableMap()
 
-    // 1. Inject WebView CookieManager cookies from both net52.cc and stream host
-    try {
-        val netmirrorCookies = android.webkit.CookieManager.getInstance().getCookie("https://net52.cc")
-        val streamCookies = android.webkit.CookieManager.getInstance().getCookie(item.url)
-        val combined = listOfNotNull(netmirrorCookies, streamCookies)
-            .filter { it.isNotBlank() }
-            .joinToString("; ")
-        if (combined.isNotBlank()) {
-            val existing = mergedHeaders["Cookie"] ?: mergedHeaders["cookie"]
-            mergedHeaders["Cookie"] = if (existing != null) "$existing; $combined" else combined
-        }
-    } catch (_: Throwable) {}
+    val isNetmirror = item.url.contains("net52.cc", ignoreCase = true) ||
+            item.url.contains("netmirror", ignoreCase = true) ||
+            item.headers.any { it.value.contains("net52.cc", ignoreCase = true) }
+
+    // 1. Inject NetMirror cookies ONLY for net52.cc/NetMirror streams
+    if (isNetmirror) {
+        try {
+            val netmirrorCookies = android.webkit.CookieManager.getInstance().getCookie("https://net52.cc")
+            val streamCookies = android.webkit.CookieManager.getInstance().getCookie(item.url)
+            val combined = listOfNotNull(netmirrorCookies, streamCookies)
+                .filter { it.isNotBlank() }
+                .joinToString("; ")
+            if (combined.isNotBlank()) {
+                val existing = mergedHeaders["Cookie"] ?: mergedHeaders["cookie"]
+                mergedHeaders["Cookie"] = if (existing != null) "$existing; $combined" else combined
+            }
+        } catch (_: Throwable) {}
+    } else {
+        // For MovieBox and other third-party CDNs (CloudFront), preserve signed cookies untampered
+        try {
+            val streamCookies = android.webkit.CookieManager.getInstance().getCookie(item.url)
+            if (!streamCookies.isNullOrBlank() && !mergedHeaders.containsKey("Cookie") && !mergedHeaders.containsKey("cookie")) {
+                mergedHeaders["Cookie"] = streamCookies
+            }
+        } catch (_: Throwable) {}
+    }
 
     // 2. Ensure User-Agent is set
     if (!mergedHeaders.containsKey("User-Agent") && !mergedHeaders.containsKey("user-agent")) {
@@ -137,7 +151,7 @@ private fun buildStreamMediaSource(
         .addInterceptor { chain ->
             val req = chain.request()
             val urlStr = req.url.toString()
-            if (urlStr.contains(".m3u8")) {
+            if (isNetmirror && urlStr.contains(".m3u8")) {
                 val currentCookie = req.header("Cookie") ?: ""
                 val newCookie = if (currentCookie.isBlank()) "hd=on" else if (!currentCookie.contains("hd=on")) "$currentCookie; hd=on" else currentCookie
                 val newReq = req.newBuilder()
