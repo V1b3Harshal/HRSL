@@ -4,6 +4,9 @@ import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -37,10 +40,10 @@ object OnlineSubtitleManager {
      */
     suspend fun searchSubtitles(query: String, targetLanguage: String? = null): List<OnlineSubtitle> = withContext(Dispatchers.IO) {
         try {
-            // Check for season & episode patterns like S01E02, 1x02, Season 1 Episode 2
-            val sePattern = Regex("(?i)\\b(?:s(\\d{1,2})e(\\d{1,2})|(\\d{1,2})x(\\d{1,2})|season\\s*(\\d{1,2})\\s*episode\\s*(\\d{1,2}))")
+            // Recognize all query styles: s01e05, s01.e05, s01.e6, s01e6, 1x06, 1x6, etc.
+            val sePattern = Regex("(?i)\\b(?:s(\\d{1,2})[._ -]?e(\\d{1,2})|(\\d{1,2})x(\\d{1,2})|season\\s*(\\d{1,2})[._ -]*episode\\s*(\\d{1,2}))\\b")
             val match = sePattern.find(query)
-            
+
             val seasonNum = match?.let { m ->
                 m.groupValues[1].ifEmpty { m.groupValues[3].ifEmpty { m.groupValues[5] } }.toIntOrNull()
             }
@@ -48,84 +51,119 @@ object OnlineSubtitleManager {
                 m.groupValues[2].ifEmpty { m.groupValues[4].ifEmpty { m.groupValues[6] } }.toIntOrNull()
             }
 
-            // Clean show name for the movie/series search endpoint
+            // Clean show name for movie/series search
             val cleanShowName = query
                 .replace(sePattern, "")
                 .replace(Regex("(?i)\\b(season\\s*\\d+|episode\\s*\\d+).*"), "")
+                .replace(".", " ")
                 .trim()
 
-            val jsonBody = JSONObject().apply {
-                put("query", if (cleanShowName.isNotBlank()) cleanShowName else query)
-                put("limit", 10)
-            }.toString()
+            // Parallel query variants to discover show IDs across naming conventions
+            val searchVariants = listOfNotNull(
+                cleanShowName.ifBlank { null },
+                if (cleanShowName.contains(" ")) cleanShowName.replace(" ", "") else null,
+                query.replace(".", " ").trim().ifBlank { null }
+            ).distinct()
 
-            val searchReq = Request.Builder()
-                .url("$API_URL/movie/search")
-                .post(jsonBody.toRequestBody("application/json".toMediaType()))
-                .build()
+            val movieResults = coroutineScope {
+                searchVariants.map { term ->
+                    async {
+                        try {
+                            val jsonBody = JSONObject().apply {
+                                put("query", term)
+                                put("limit", 6)
+                            }.toString()
 
-            val searchResp = client.newCall(searchReq).execute()
-            if (!searchResp.isSuccessful) {
-                Log.w(TAG, "Search failed: ${searchResp.code}")
-                return@withContext emptyList()
+                            val req = Request.Builder()
+                                .url("$API_URL/movie/search")
+                                .post(jsonBody.toRequestBody("application/json".toMediaType()))
+                                .build()
+
+                            val resp = client.newCall(req).execute()
+                            if (resp.isSuccessful) {
+                                val json = JSONObject(resp.body?.string() ?: "")
+                                val arr = json.optJSONArray("results")
+                                val list = mutableListOf<String>()
+                                if (arr != null) {
+                                    for (i in 0 until arr.length()) {
+                                        val l = arr.getJSONObject(i).optString("link", "").replace("series", "subtitles")
+                                        if (l.isNotBlank()) list.add(l)
+                                    }
+                                }
+                                list
+                            } else emptyList()
+                        } catch (_: Throwable) {
+                            emptyList<String>()
+                        }
+                    }
+                }.awaitAll().flatten().distinct()
             }
 
-            val searchJson = JSONObject(searchResp.body?.string() ?: return@withContext emptyList())
-            val results = searchJson.optJSONArray("results") ?: return@withContext emptyList()
-            if (results.length() == 0) return@withContext emptyList()
+            if (movieResults.isEmpty()) return@withContext emptyList()
 
-            // Pick the best match
-            val firstItem = results.getJSONObject(0)
-            val subLink = firstItem.optString("link", "").replace("series", "subtitles")
-            if (subLink.isBlank()) return@withContext emptyList()
+            // Fetch subtitles across matched links concurrently
+            val collectedSubtitles = coroutineScope {
+                movieResults.take(3).map { subLink ->
+                    async {
+                        try {
+                            val req = Request.Builder().url("$API_URL$subLink").get().build()
+                            val resp = client.newCall(req).execute()
+                            if (resp.isSuccessful) {
+                                val json = JSONObject(resp.body?.string() ?: "")
+                                val arr = json.optJSONArray("subtitles")
+                                val list = mutableListOf<OnlineSubtitle>()
+                                if (arr != null) {
+                                    for (i in 0 until arr.length()) {
+                                        val subObj = arr.getJSONObject(i)
+                                        val lang = subObj.optString("language", "Unknown").replaceFirstChar { it.uppercase() }
+                                        if (targetLanguage != null && !lang.equals(targetLanguage, ignoreCase = true)) {
+                                            continue
+                                        }
+                                        val releaseInfo = subObj.optString("release_info", "Subtitle")
+                                        list.add(
+                                            OnlineSubtitle(
+                                                id = subObj.optInt("id"),
+                                                language = lang,
+                                                releaseInfo = releaseInfo,
+                                                link = subObj.optString("link", ""),
+                                                isHearingImpaired = subObj.optInt("hearing_impaired", 0) == 1
+                                            )
+                                        )
+                                    }
+                                }
+                                list
+                            } else emptyList()
+                        } catch (_: Throwable) {
+                            emptyList<OnlineSubtitle>()
+                        }
+                    }
+                }.awaitAll().flatten().distinctBy { it.link }
+            }
 
-            // Fetch subtitles list for this movie/show
-            val listReq = Request.Builder()
-                .url("$API_URL$subLink")
-                .get()
-                .build()
-
-            val listResp = client.newCall(listReq).execute()
-            if (!listResp.isSuccessful) return@withContext emptyList()
-
-            val listJson = JSONObject(listResp.body?.string() ?: return@withContext emptyList())
-            val subtitlesArray = listJson.optJSONArray("subtitles") ?: return@withContext emptyList()
-
-            val parsedList = mutableListOf<OnlineSubtitle>()
+            // Match BOTH:
+            // Style 1 (padded): s01e05, s01.e05
+            // Style 2 (unpadded single digit): s01.e6, s01e6, s1.e6, 1x06, 1x6, Ep.6, etc.
             val epPattern = if (seasonNum != null && episodeNum != null) {
-                Regex("(?i)\\b(s0?${seasonNum}[._ -]?e0?${episodeNum}|${seasonNum}x0?${episodeNum}|e0?${episodeNum}|(?:episode|ep)[._ -]?0?${episodeNum})\\b")
+                val s = seasonNum
+                val e = episodeNum
+                Regex(
+                    "(?i)\\b(" +
+                    "s0?${s}[._ -]?e0?${e}|" +
+                    "${s}x0?${e}|" +
+                    "(?:episode|ep)[._ -]?0?${e}|" +
+                    "e0?${e}" +
+                    ")\\b"
+                )
             } else null
 
-            for (i in 0 until subtitlesArray.length()) {
-                val subObj = subtitlesArray.getJSONObject(i)
-                val lang = subObj.optString("language", "Unknown").replaceFirstChar { it.uppercase() }
-                
-                if (targetLanguage != null && !lang.equals(targetLanguage, ignoreCase = true)) {
-                    continue
-                }
-
-                val releaseInfo = subObj.optString("release_info", "Subtitle")
-
-                parsedList.add(
-                    OnlineSubtitle(
-                        id = subObj.optInt("id"),
-                        language = lang,
-                        releaseInfo = releaseInfo,
-                        link = subObj.optString("link", ""),
-                        isHearingImpaired = subObj.optInt("hearing_impaired", 0) == 1
-                    )
-                )
-            }
-
-            // If episode was specified, strictly filter to matching episode subtitles (fallback to all if zero matches)
             val sortedList = if (epPattern != null) {
-                val matched = parsedList.filter { epPattern.containsMatchIn(it.releaseInfo) }
-                if (matched.isNotEmpty()) matched else parsedList.sortedByDescending { epPattern.containsMatchIn(it.releaseInfo) }
+                val matched = collectedSubtitles.filter { epPattern.containsMatchIn(it.releaseInfo) }
+                if (matched.isNotEmpty()) matched else collectedSubtitles.sortedByDescending { epPattern.containsMatchIn(it.releaseInfo) }
             } else {
-                parsedList
+                collectedSubtitles
             }
 
-            Log.i(TAG, "Found ${sortedList.size} subtitles for \"$query\" (Season: $seasonNum, Ep: $episodeNum)")
+            Log.i(TAG, "Parallel search for \"$query\" found ${sortedList.size} subtitles (Season: $seasonNum, Ep: $episodeNum)")
             return@withContext sortedList
         } catch (e: Throwable) {
             Log.e(TAG, "Error searching online subtitles: ${e.message}", e)

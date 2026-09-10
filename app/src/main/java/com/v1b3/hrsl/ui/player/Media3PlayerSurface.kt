@@ -22,6 +22,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.ui.draw.clip
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
 import com.v1b3.hrsl.core.subtitles.OnlineSubtitle
 import com.v1b3.hrsl.core.subtitles.OnlineSubtitleManager
 import com.v1b3.hrsl.core.subtitles.SrtParser
@@ -227,19 +230,22 @@ fun Media3PlayerSurface(
             .substringBefore(" : ")
             .replace(Regex("(?i)\\b(s\\d+e\\d+|season \\d+|episode \\d+).*"), "")
             .trim()
+            .replace(Regex("[^a-zA-Z0-9]+"), ".")
+            .trim('.')
+            .lowercase()
 
         if (season > 0 && episode > 0) {
             val seTag = String.format(java.util.Locale.US, "s%02de%02d", season, episode)
-            if (showName.isNotBlank()) "$showName $seTag" else "$title $seTag"
+            if (showName.isNotBlank()) "$showName.$seTag" else "video.$seTag"
         } else {
             val epMatch = Regex("(?i)(?:season\\s*(\\d+))?\\s*(?:episode|ep)\\s*(\\d+)").find(title)
             if (epMatch != null) {
                 val sNum = epMatch.groupValues[1].toIntOrNull() ?: 1
                 val eNum = epMatch.groupValues[2].toIntOrNull() ?: 1
                 val seTag = String.format(java.util.Locale.US, "s%02de%02d", sNum, eNum)
-                "$showName $seTag".trim()
+                "$showName.$seTag"
             } else {
-                showName.ifBlank { title }
+                showName.ifBlank { title.lowercase().replace(" ", ".") }
             }
         }
     }
@@ -256,7 +262,27 @@ fun Media3PlayerSurface(
             onlineSubQuery = initialSubQuery
             onlineSubSearchTriggered = true
             isSearchingOnlineSubs = true
-            onlineSubResults = OnlineSubtitleManager.searchSubtitles(initialSubQuery)
+
+            // Both queries searched in parallel:
+            // 1st style: snowpiercer.s01e05 (zero-padded)
+            // 2nd style: snowpiercer.s01.e5 (dot separated, non-padded single digit)
+            val q1 = initialSubQuery
+            val q2 = if (season > 0 && episode > 0) {
+                val cleanShow = initialSubQuery.substringBefore(".s").substringBefore("s0")
+                val sTag = String.format(java.util.Locale.US, "s%02d", season)
+                "$cleanShow.$sTag.e$episode"
+            } else null
+
+            val combined = withContext(Dispatchers.IO) {
+                val job1 = async { OnlineSubtitleManager.searchSubtitles(q1) }
+                val job2 = if (q2 != null && q2 != q1) async { OnlineSubtitleManager.searchSubtitles(q2) } else null
+
+                val res1 = job1.await()
+                val res2 = job2?.await() ?: emptyList()
+                (res1 + res2).distinctBy { it.link }
+            }
+
+            onlineSubResults = combined
             isSearchingOnlineSubs = false
         }
     }
