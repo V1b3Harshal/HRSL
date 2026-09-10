@@ -41,8 +41,8 @@ fun DetailsScreen(
 ) {
     var loadResponse by remember { mutableStateOf<LoadResponse?>(null) }
     var isLoading by remember { mutableStateOf(true) }
+    var isBlocked by remember { mutableStateOf(false) }
     var selectedSeason by remember { mutableIntStateOf(1) }
-
     LaunchedEffect(providerName, url) {
         val p = PluginLoader.getProvider(providerName)
         if (p == null) {
@@ -53,7 +53,14 @@ fun DetailsScreen(
         isLoading = true
         withContext(Dispatchers.IO) {
             try {
-                loadResponse = p.load(url)
+                val raw = p.load(url)
+                if (raw != null && !com.v1b3.hrsl.core.filter.ContentFilter.isLegitLoadResponse(raw, providerName)) {
+                    loadResponse = null
+                    isBlocked = true
+                } else {
+                    loadResponse = raw
+                    isBlocked = false
+                }
             } catch (e: Throwable) {
                 Log.e("HRSL-DetailsScreen", "Error loading details for $url", e)
             }
@@ -72,6 +79,23 @@ fun DetailsScreen(
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            }
+        } else if (isBlocked) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(text = "Content Restricted", style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(text = "This title was blocked by content filters.", color = Color.Gray)
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(onClick = onBack) {
+                        Text("Go Back")
+                    }
+                }
             }
         } else if (loadResponse == null) {
             Box(
@@ -241,7 +265,50 @@ fun DetailsScreen(
                             )
                         }
 
+                        val cleanTags = remember(resp.tags) {
+                            com.v1b3.hrsl.core.filter.ContentFilter.filterTags(resp.tags, providerName)
+                        }
+                        if (cleanTags.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(cleanTags) { tag ->
+                                    SuggestionChip(
+                                        onClick = {},
+                                        label = { Text(text = tag, fontSize = 11.sp, color = Color.LightGray) },
+                                        colors = SuggestionChipDefaults.suggestionChipColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                        ),
+                                        border = null,
+                                        modifier = Modifier.height(26.dp)
+                                    )
+                                }
+                            }
+                        }
+
                         Spacer(modifier = Modifier.height(24.dp))
+                    }
+                }
+
+                // Cast & Actors Rail
+                if (!resp.actors.isNullOrEmpty()) {
+                    item {
+                        Text(
+                            text = "Cast & Crew",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                        )
+
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            items(resp.actors!!) { actorData ->
+                                ActorCard(actorData = actorData)
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(20.dp))
                     }
                 }
 
@@ -343,6 +410,46 @@ fun PluginEpisodeRow(
                 contentDescription = "Play",
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(28.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun ActorCard(actorData: com.lagradost.cloudstream3.ActorData) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.width(80.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(70.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            AsyncImage(
+                model = actorData.actor.image,
+                contentDescription = actorData.actor.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = actorData.actor.name,
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        val role = actorData.roleString ?: actorData.role?.name
+        if (!role.isNullOrBlank()) {
+            Text(
+                text = role,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

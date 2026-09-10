@@ -61,6 +61,37 @@ object ContentFilter {
 
         return true
     }
+    /**
+     * Validates full media details from MovieBox / MovieBoxIN.
+     * Checks title, tags, and plot summary for adult / B-grade markers.
+     */
+    fun isLegitLoadResponse(resp: com.lagradost.cloudstream3.LoadResponse, providerName: String): Boolean {
+        if (isCncVerseProvider(providerName)) return true
+
+        // Check title
+        if (ADULT_PATTERN.containsMatchIn(resp.name)) return false
+
+        // Check tags (e.g. "Hot Romance", "18+", "Erotica")
+        val tags = resp.tags.orEmpty()
+        if (tags.any { ADULT_PATTERN.containsMatchIn(it) || BLOCKED_SECTIONS.containsMatchIn(it) }) {
+            return false
+        }
+
+        // Check plot summary
+        val plot = resp.plot.orEmpty()
+        if (ADULT_PATTERN.containsMatchIn(plot)) return false
+
+        return true
+    }
+
+    /**
+     * Strips adult/noise tags from the tags chip rail on Details screen.
+     */
+    fun filterTags(tags: List<String>?, providerName: String): List<String> {
+        if (tags.isNullOrEmpty()) return emptyList()
+        if (isCncVerseProvider(providerName)) return tags
+        return tags.filter { !ADULT_PATTERN.containsMatchIn(it) && !BLOCKED_SECTIONS.containsMatchIn(it) }
+    }
 
     /**
      * Checks if a catalog rail / section name is legitimate.
