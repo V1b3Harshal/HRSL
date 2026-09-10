@@ -1,15 +1,21 @@
 package com.v1b3.hrsl.ui.screens
 
 import android.util.Log
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
@@ -26,14 +32,43 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.lagradost.cloudstream3.HomePageList
+import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.MainPageRequest
 import com.lagradost.cloudstream3.SearchResponse
 import com.v1b3.hrsl.core.plugins.PluginLoader
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class ProviderHero(
+    val providerName: String,
+    val item: SearchResponse,
+    val brandColor: Color
+)
+
+data class ProviderCatalogBlock(
+    val providerName: String,
+    val brandColor: Color,
+    val sections: List<HomePageList> = emptyList(),
+    val isLoading: Boolean = true,
+    val error: String? = null
+)
+
+fun getProviderBrandColor(name: String): Color {
+    return when {
+        name.contains("Netflix", ignoreCase = true) -> Color(0xFFE50914) // Netflix Red
+        name.contains("MovieBoxIN", ignoreCase = true) -> Color(0xFFFF5722) // Deep Orange
+        name.contains("MovieBox", ignoreCase = true) -> Color(0xFFFFB800) // Gold / Amber
+        name.contains("Prime", ignoreCase = true) -> Color(0xFF00A8E1) // Prime Blue
+        name.contains("Hotstar", ignoreCase = true) -> Color(0xFF0084FF) // Hotstar Cyan
+        name.contains("Disney", ignoreCase = true) -> Color(0xFF113CCF) // Disney Royal Blue
+        name.contains("Marvel", ignoreCase = true) -> Color(0xFFE23636) // Marvel Red
+        else -> Color(0xFF9C27B0) // Purple
+    }
+}
 
 @Composable
 fun HomeScreen(
@@ -41,246 +76,462 @@ fun HomeScreen(
     onNavigateToSearch: () -> Unit,
     onPlayFeatured: (provider: String, data: String, title: String) -> Unit
 ) {
-    val providers = PluginLoader.loadedProviders
-    var selectedProvider = PluginLoader.selectedProvider
-    var showDropdown by remember { mutableStateOf(false) }
+    val allLoadedProviders = PluginLoader.loadedProviders
 
-    var homeSections by remember { mutableStateOf<List<HomePageList>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
-
-    LaunchedEffect(selectedProvider) {
-        val p = selectedProvider ?: return@LaunchedEffect
-        isLoading = true
-        withContext(Dispatchers.IO) {
-            try {
-                val pages = p.mainPage
-                if (pages.isEmpty()) {
-                    val req = MainPageRequest("Home", "", false)
-                    val resp = p.getMainPage(1, req)
-                    homeSections = resp?.items ?: emptyList()
-                } else if (pages.size == 1) {
-                    val req = MainPageRequest(pages[0].name, pages[0].data, pages[0].horizontalImages)
-                    val resp = p.getMainPage(1, req)
-                    homeSections = resp?.items ?: emptyList()
-                } else {
-                    // Fetch ALL catalog sections defined by this provider in parallel!
-                    val allSections = coroutineScope {
-                        pages.map { mData ->
-                            async {
-                                try {
-                                    val req = MainPageRequest(mData.name, mData.data, mData.horizontalImages)
-                                    val resp = p.getMainPage(1, req)
-                                    resp?.items ?: emptyList()
-                                } catch (e: Throwable) {
-                                    Log.w("HRSL-HomeScreen", "Failed loading section ${mData.name} for ${p.name}: ${e.message}")
-                                    emptyList()
-                                }
-                            }
-                        }.awaitAll().flatten()
-                    }
-                    homeSections = allSections
-                }
-            } catch (e: Throwable) {
-                Log.e("HRSL-HomeScreen", "Error loading main page for ${p.name}", e)
-                homeSections = emptyList()
+    // Ordered primary providers for clean catalog isolation
+    val primaryProviders = remember(allLoadedProviders) {
+        val priorityOrder = listOf("MovieBox", "Netflix", "Prime Video", "MovieBoxIN", "Hotstar", "Disney")
+        val ordered = mutableListOf<MainAPI>()
+        for (name in priorityOrder) {
+            val found = allLoadedProviders.firstOrNull { it.name.equals(name, ignoreCase = true) }
+            if (found != null) ordered.add(found)
+        }
+        // Append any extra loaded providers
+        for (p in allLoadedProviders) {
+            if (!ordered.any { it.name.equals(p.name, ignoreCase = true) }) {
+                ordered.add(p)
             }
-            isLoading = false
+        }
+        ordered.toList()
+    }
+
+    // State list of provider blocks
+    val providerBlocks = remember { mutableStateListOf<ProviderCatalogBlock>() }
+    var selectedFilterProvider by remember { mutableStateOf("All") }
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+
+    // Independent progressive hydration: Each provider loads in its own async job
+    LaunchedEffect(primaryProviders) {
+        if (primaryProviders.isEmpty()) return@LaunchedEffect
+
+        // Initialize block placeholders in order
+        providerBlocks.clear()
+        primaryProviders.forEach { p ->
+            providerBlocks.add(
+                ProviderCatalogBlock(
+                    providerName = p.name,
+                    brandColor = getProviderBrandColor(p.name),
+                    sections = emptyList(),
+                    isLoading = true
+                )
+            )
+        }
+
+        // Launch concurrent independent fetch for each provider
+        primaryProviders.forEach { p ->
+            launch(Dispatchers.IO) {
+                try {
+                    val pages = p.mainPage
+                    val loadedSections: List<HomePageList> = if (pages.isEmpty()) {
+                        val req = MainPageRequest("Home", "", false)
+                        p.getMainPage(1, req)?.items ?: emptyList()
+                    } else if (pages.size == 1) {
+                        val req = MainPageRequest(pages[0].name, pages[0].data, pages[0].horizontalImages)
+                        p.getMainPage(1, req)?.items ?: emptyList()
+                    } else {
+                        // Query all defined mainPage categories concurrently in parallel
+                        coroutineScope {
+                            pages.map { mData ->
+                                async {
+                                    try {
+                                        val req = MainPageRequest(mData.name, mData.data, mData.horizontalImages)
+                                        p.getMainPage(1, req)?.items ?: emptyList()
+                                    } catch (e: Throwable) {
+                                        Log.w("HRSL-Home", "Error section ${mData.name} on ${p.name}: ${e.message}")
+                                        emptyList()
+                                    }
+                                }
+                            }.awaitAll().flatten()
+                        }
+                    }
+
+                    withContext(Dispatchers.Main) {
+                        val idx = providerBlocks.indexOfFirst { it.providerName.equals(p.name, ignoreCase = true) }
+                        if (idx >= 0) {
+                            providerBlocks[idx] = providerBlocks[idx].copy(
+                                sections = loadedSections,
+                                isLoading = false,
+                                error = null
+                            )
+                        }
+                    }
+                } catch (e: Throwable) {
+                    Log.e("HRSL-Home", "Failed loading catalog for ${p.name}: ${e.message}", e)
+                    withContext(Dispatchers.Main) {
+                        val idx = providerBlocks.indexOfFirst { it.providerName.equals(p.name, ignoreCase = true) }
+                        if (idx >= 0) {
+                            providerBlocks[idx] = providerBlocks[idx].copy(
+                                sections = emptyList(),
+                                isLoading = false,
+                                error = e.message ?: "Failed loading"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Extract top spotlight hero items from each active provider block
+    val heroSpotlights = remember(providerBlocks.toList()) {
+        providerBlocks.mapNotNull { block ->
+            val topItem = block.sections.firstOrNull()?.list?.firstOrNull()
+            if (topItem != null) {
+                ProviderHero(
+                    providerName = block.providerName,
+                    item = topItem,
+                    brandColor = block.brandColor
+                )
+            } else null
+        }
+    }
+
+    // Filter displayed blocks if user tapped a specific provider chip
+    val displayedBlocks = remember(providerBlocks.toList(), selectedFilterProvider) {
+        if (selectedFilterProvider == "All") {
+            providerBlocks.toList()
+        } else {
+            providerBlocks.filter { it.providerName.equals(selectedFilterProvider, ignoreCase = true) }
         }
     }
 
     Scaffold(
         topBar = {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .background(MaterialTheme.colorScheme.background)
             ) {
-                // Provider Selector Dropdown
-                Box {
-                    Button(
-                        onClick = { showDropdown = true },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant
+                // Top Action Bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "HRSL",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 2.sp
                         ),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = selectedProvider?.name ?: "Select Provider",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp
-                            ),
-                            color = Color.White
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.Default.ArrowDropDown,
-                            contentDescription = null,
-                            tint = Color.White
-                        )
-                    }
+                        color = Color.White
+                    )
 
-                    DropdownMenu(
-                        expanded = showDropdown,
-                        onDismissRequest = { showDropdown = false },
-                        modifier = Modifier.background(MaterialTheme.colorScheme.surface)
+                    IconButton(
+                        onClick = onNavigateToSearch,
+                        modifier = Modifier
+                            .size(42.dp)
+                            .background(MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp))
                     ) {
-                        providers.forEach { p ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = p.name,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = if (p.name == selectedProvider?.name) MaterialTheme.colorScheme.primary else Color.White
-                                    )
-                                },
-                                onClick = {
-                                    PluginLoader.selectedProvider = p
-                                    showDropdown = false
-                                }
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
 
-                // Search Icon Button
-                IconButton(
-                    onClick = onNavigateToSearch,
+                // Provider Jump / Filter Chips Bar
+                val chipOptions = remember(primaryProviders) {
+                    listOf("All") + primaryProviders.map { it.name }
+                }
+
+                LazyRow(
                     modifier = Modifier
-                        .size(44.dp)
-                        .background(MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp))
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "Search",
-                        tint = Color.White
-                    )
+                    items(chipOptions) { opt ->
+                        val isSelected = selectedFilterProvider == opt
+                        val brandCol = if (opt == "All") MaterialTheme.colorScheme.primary else getProviderBrandColor(opt)
+
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { selectedFilterProvider = opt },
+                            label = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (opt != "All") {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .background(brandCol, CircleShape)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                    }
+                                    Text(
+                                        text = opt,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isSelected) Color.White else Color.LightGray
+                                    )
+                                }
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = brandCol.copy(alpha = 0.35f),
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            ),
+                            border = if (isSelected) FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = true,
+                                borderColor = brandCol
+                            ) else null
+                        )
+                    }
                 }
             }
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
-        if (isLoading) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues),
+            contentPadding = PaddingValues(bottom = 40.dp)
+        ) {
+            // 1. Multi-Provider Hero Spotlight Section
+            if (heroSpotlights.isNotEmpty()) {
+                item(key = "multi_provider_hero_section") {
+                    MultiProviderHeroSpotlight(
+                        heroes = heroSpotlights,
+                        onPlay = { hero ->
+                            onPlayFeatured(hero.providerName, hero.item.url, hero.item.name)
+                        },
+                        onClick = { hero ->
+                            onNavigateToDetails(hero.providerName, hero.item.url)
+                        }
+                    )
+                    Spacer(modifier = Modifier.height(18.dp))
+                }
+            }
+
+            // 2. Dedicated Provider Catalog Blocks
+            items(displayedBlocks, key = { it.providerName }) { block ->
+                ProviderCatalogSectionBlock(
+                    block = block,
+                    onItemClick = { item ->
+                        onNavigateToDetails(block.providerName, item.url)
+                    }
+                )
+                Spacer(modifier = Modifier.height(24.dp))
+            }
+        }
+    }
+}
+
+/**
+ * Swipeable Hero Pager cycling through the #1 spotlight item of each provider
+ */
+@Composable
+fun MultiProviderHeroSpotlight(
+    heroes: List<ProviderHero>,
+    onPlay: (ProviderHero) -> Unit,
+    onClick: (ProviderHero) -> Unit
+) {
+    val pagerState = rememberPagerState(pageCount = { heroes.size })
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(370.dp)
+        ) { page ->
+            val hero = heroes.getOrNull(page) ?: return@HorizontalPager
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(paddingValues),
-                contentAlignment = Alignment.Center
+                    .padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable { onClick(hero) }
             ) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-            }
-        } else {
-            val featuredItem = homeSections.firstOrNull()?.list?.firstOrNull()
-            val providerName = selectedProvider?.name ?: ""
+                // Backdrop Image
+                AsyncImage(
+                    model = hero.item.posterUrl,
+                    contentDescription = hero.item.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
 
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues),
-                contentPadding = PaddingValues(bottom = 32.dp)
-            ) {
-                // Featured Hero Banner
-                if (featuredItem != null) {
-                    item {
-                        FeaturedHeroBanner(
-                            item = featuredItem,
-                            onPlay = { onNavigateToDetails(providerName, featuredItem.url) },
-                            onClick = { onNavigateToDetails(providerName, featuredItem.url) }
+                // Cinematic Bottom Gradient
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.95f)),
+                                startY = 120f
+                            )
                         )
-                        Spacer(modifier = Modifier.height(20.dp))
-                    }
+                )
+
+                // Provider Badge in Top Left
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = hero.brandColor,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(14.dp)
+                ) {
+                    Text(
+                        text = hero.providerName.uppercase(),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 1.sp
+                        ),
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
                 }
 
-                // Dynamic Categories / Carousels
-                items(homeSections) { section ->
-                    if (section.list.isNotEmpty()) {
-                        SectionMediaRail(
-                            title = section.name,
-                            items = section.list,
-                            onItemClick = { item ->
-                                onNavigateToDetails(providerName, item.url)
-                            }
+                // Title & Action Button
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(18.dp)
+                ) {
+                    Text(
+                        text = hero.item.name,
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Button(
+                        onClick = { onPlay(hero) },
+                        colors = ButtonDefaults.buttonColors(containerColor = hero.brandColor),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
                         )
-                        Spacer(modifier = Modifier.height(20.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Play Now",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White
+                        )
                     }
+                }
+            }
+        }
+
+        // Dot Indicator
+        if (heroes.size > 1) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                horizontalArrangement = Arrangement.Center
+            ) {
+                repeat(heroes.size) { iteration ->
+                    val isCurrent = pagerState.currentPage == iteration
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 3.dp)
+                            .size(if (isCurrent) 8.dp else 5.dp)
+                            .background(
+                                color = if (isCurrent) heroes[iteration].brandColor else Color.Gray.copy(alpha = 0.5f),
+                                shape = CircleShape
+                            )
+                    )
                 }
             }
         }
     }
 }
 
+/**
+ * Dedicated, unmixed catalog block for a single provider.
+ * All sections belonging to this provider are rendered sequentially under its header.
+ */
 @Composable
-fun FeaturedHeroBanner(
-    item: SearchResponse,
-    onPlay: () -> Unit,
-    onClick: () -> Unit
+fun ProviderCatalogSectionBlock(
+    block: ProviderCatalogBlock,
+    onItemClick: (SearchResponse) -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(360.dp)
-            .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .clickable { onClick() }
-    ) {
-        AsyncImage(
-            model = item.posterUrl,
-            contentDescription = item.name,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
-
-        // Gradient Fade
-        Box(
+    Column(modifier = Modifier.fillMaxWidth()) {
+        // Provider Block Header
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.95f)),
-                        startY = 140f
-                    )
-                )
-        )
-
-        // Title & Play Action
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(20.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = item.name,
-                style = MaterialTheme.typography.headlineMedium,
-                color = Color.White,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Button(
-                onClick = onPlay,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .background(block.brandColor, CircleShape)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Play Now",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    text = block.providerName.uppercase(),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.2.sp
+                    ),
                     color = Color.White
                 )
             }
+
+            if (block.isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    color = block.brandColor,
+                    strokeWidth = 2.dp
+                )
+            } else if (block.error != null) {
+                Text(
+                    text = "Unavailable",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.Red.copy(alpha = 0.7f)
+                )
+            } else {
+                Text(
+                    text = "${block.sections.size} categories",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.Gray
+                )
+            }
+        }
+
+        // Content Rails
+        if (block.sections.isNotEmpty()) {
+            block.sections.forEach { section ->
+                if (section.list.isNotEmpty()) {
+                    SectionMediaRail(
+                        title = section.name,
+                        items = section.list,
+                        accentColor = block.brandColor,
+                        onItemClick = onItemClick
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+            }
+        } else if (!block.isLoading && block.error == null) {
+            Text(
+                text = "No media found in catalog",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.Gray,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+            )
         }
     }
 }
@@ -289,19 +540,20 @@ fun FeaturedHeroBanner(
 fun SectionMediaRail(
     title: String,
     items: List<SearchResponse>,
+    accentColor: Color,
     onItemClick: (SearchResponse) -> Unit
 ) {
     Column {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
             color = Color.White,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
         )
 
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(items) { item ->
                 SearchMediaCard(item = item, onClick = { onItemClick(item) })
@@ -318,13 +570,13 @@ fun SearchMediaCard(
 ) {
     Column(
         modifier = modifier
-            .width(125.dp)
+            .width(120.dp)
             .clickable { onClick() }
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(180.dp)
+                .height(175.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
@@ -336,11 +588,11 @@ fun SearchMediaCard(
             )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(5.dp))
 
         Text(
             text = item.name,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
             color = Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
