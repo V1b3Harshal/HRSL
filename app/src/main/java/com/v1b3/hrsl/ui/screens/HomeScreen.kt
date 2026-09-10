@@ -31,6 +31,9 @@ import com.lagradost.cloudstream3.SearchResponse
 import com.v1b3.hrsl.core.plugins.PluginLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 @Composable
 fun HomeScreen(
@@ -50,13 +53,33 @@ fun HomeScreen(
         isLoading = true
         withContext(Dispatchers.IO) {
             try {
-                val req = MainPageRequest(
-                    name = p.mainPage.firstOrNull()?.name ?: "Trending",
-                    data = p.mainPage.firstOrNull()?.data ?: "",
-                    horizontalImages = false
-                )
-                val resp = p.getMainPage(1, req)
-                homeSections = resp?.items ?: emptyList()
+                val pages = p.mainPage
+                if (pages.isEmpty()) {
+                    val req = MainPageRequest("Home", "", false)
+                    val resp = p.getMainPage(1, req)
+                    homeSections = resp?.items ?: emptyList()
+                } else if (pages.size == 1) {
+                    val req = MainPageRequest(pages[0].name, pages[0].data, pages[0].horizontalImages)
+                    val resp = p.getMainPage(1, req)
+                    homeSections = resp?.items ?: emptyList()
+                } else {
+                    // Fetch ALL catalog sections defined by this provider in parallel!
+                    val allSections = coroutineScope {
+                        pages.map { mData ->
+                            async {
+                                try {
+                                    val req = MainPageRequest(mData.name, mData.data, mData.horizontalImages)
+                                    val resp = p.getMainPage(1, req)
+                                    resp?.items ?: emptyList()
+                                } catch (e: Throwable) {
+                                    Log.w("HRSL-HomeScreen", "Failed loading section ${mData.name} for ${p.name}: ${e.message}")
+                                    emptyList()
+                                }
+                            }
+                        }.awaitAll().flatten()
+                    }
+                    homeSections = allSections
+                }
             } catch (e: Throwable) {
                 Log.e("HRSL-HomeScreen", "Error loading main page for ${p.name}", e)
                 homeSections = emptyList()
