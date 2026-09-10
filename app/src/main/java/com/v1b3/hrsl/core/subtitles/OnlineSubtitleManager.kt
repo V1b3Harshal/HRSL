@@ -8,7 +8,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -20,7 +19,8 @@ data class OnlineSubtitle(
     val language: String,
     val releaseInfo: String,
     val link: String,
-    val isHearingImpaired: Boolean
+    val isHearingImpaired: Boolean,
+    val previewText: String = ""
 )
 
 object OnlineSubtitleManager {
@@ -33,13 +33,29 @@ object OnlineSubtitleManager {
         .build()
 
     /**
-     * Search available subtitles for a title (e.g. "Deadpool" or "The Gentlemen")
+     * Search available subtitles for a title, supporting TV series formats (e.g. "The Night Agent S01E02")
      */
-    suspend fun searchSubtitles(title: String, targetLanguage: String? = null): List<OnlineSubtitle> = withContext(Dispatchers.IO) {
+    suspend fun searchSubtitles(query: String, targetLanguage: String? = null): List<OnlineSubtitle> = withContext(Dispatchers.IO) {
         try {
-            val cleanTitle = title.replace(Regex("(?i)\\b(s\\d+e\\d+|season \\d+|episode \\d+).*"), "").trim()
+            // Check for season & episode patterns like S01E02, 1x02, Season 1 Episode 2
+            val sePattern = Regex("(?i)\\b(?:s(\\d{1,2})e(\\d{1,2})|(\\d{1,2})x(\\d{1,2})|season\\s*(\\d{1,2})\\s*episode\\s*(\\d{1,2}))")
+            val match = sePattern.find(query)
+            
+            val seasonNum = match?.let { m ->
+                m.groupValues[1].ifEmpty { m.groupValues[3].ifEmpty { m.groupValues[5] } }.toIntOrNull()
+            }
+            val episodeNum = match?.let { m ->
+                m.groupValues[2].ifEmpty { m.groupValues[4].ifEmpty { m.groupValues[6] } }.toIntOrNull()
+            }
+
+            // Clean show name for the movie/series search endpoint
+            val cleanShowName = query
+                .replace(sePattern, "")
+                .replace(Regex("(?i)\\b(season\\s*\\d+|episode\\s*\\d+).*"), "")
+                .trim()
+
             val jsonBody = JSONObject().apply {
-                put("query", cleanTitle)
+                put("query", if (cleanShowName.isNotBlank()) cleanShowName else query)
                 put("limit", 10)
             }.toString()
 
@@ -76,6 +92,10 @@ object OnlineSubtitleManager {
             val subtitlesArray = listJson.optJSONArray("subtitles") ?: return@withContext emptyList()
 
             val parsedList = mutableListOf<OnlineSubtitle>()
+            val epPattern = if (seasonNum != null && episodeNum != null) {
+                Regex("(?i)\\b(s0?${seasonNum}e0?${episodeNum}|${seasonNum}x0?${episodeNum}|e0?${episodeNum})\\b")
+            } else null
+
             for (i in 0 until subtitlesArray.length()) {
                 val subObj = subtitlesArray.getJSONObject(i)
                 val lang = subObj.optString("language", "Unknown").replaceFirstChar { it.uppercase() }
@@ -84,19 +104,28 @@ object OnlineSubtitleManager {
                     continue
                 }
 
+                val releaseInfo = subObj.optString("release_info", "Subtitle")
+
                 parsedList.add(
                     OnlineSubtitle(
                         id = subObj.optInt("id"),
                         language = lang,
-                        releaseInfo = subObj.optString("release_info", "Subtitle"),
+                        releaseInfo = releaseInfo,
                         link = subObj.optString("link", ""),
                         isHearingImpaired = subObj.optInt("hearing_impaired", 0) == 1
                     )
                 )
             }
 
-            Log.i(TAG, "Found ${parsedList.size} subtitles for \"$cleanTitle\"")
-            return@withContext parsedList
+            // If episode was specified, prioritize episode matches at the top of the list
+            val sortedList = if (epPattern != null) {
+                parsedList.sortedByDescending { epPattern.containsMatchIn(it.releaseInfo) }
+            } else {
+                parsedList
+            }
+
+            Log.i(TAG, "Found ${sortedList.size} subtitles for \"$query\" (Season: $seasonNum, Ep: $episodeNum)")
+            return@withContext sortedList
         } catch (e: Throwable) {
             Log.e(TAG, "Error searching online subtitles: ${e.message}", e)
             emptyList()
@@ -104,55 +133,80 @@ object OnlineSubtitleManager {
     }
 
     /**
-     * Downloads and extracts the .srt or .vtt subtitle file into app cache
+     * Downloads and extracts the .srt or .vtt subtitle file into app cache.
+     * Supports zip archives, raw text responses, and preview fallback.
      */
     suspend fun downloadSubtitle(context: Context, subtitle: OnlineSubtitle): File? = withContext(Dispatchers.IO) {
         try {
             if (subtitle.link.isBlank()) return@withContext null
+            val subDir = File(context.cacheDir, "subtitles").apply { mkdirs() }
+            val safeLang = subtitle.language.lowercase().replace(" ", "_")
 
-            // 1. Get download token
+            // 1. Get download token and metadata
             val metaReq = Request.Builder()
                 .url("$API_URL/subtitle/${subtitle.link}")
                 .get()
                 .build()
 
             val metaResp = client.newCall(metaReq).execute()
-            if (!metaResp.isSuccessful) return@withContext null
+            var token = ""
+            var previewText = ""
+            if (metaResp.isSuccessful) {
+                val metaJson = JSONObject(metaResp.body?.string() ?: "")
+                val subObj = metaJson.optJSONObject("subtitle")
+                token = subObj?.optString("download_token", "") ?: ""
+                previewText = subObj?.optString("preview", "") ?: ""
+            }
 
-            val metaJson = JSONObject(metaResp.body?.string() ?: return@withContext null)
-            val subObj = metaJson.optJSONObject("subtitle") ?: return@withContext null
-            val token = subObj.optString("download_token", "")
-            if (token.isBlank()) return@withContext null
+            // 2. Download from download token if available
+            if (token.isNotBlank()) {
+                val dlReq = Request.Builder()
+                    .url("$API_URL/subtitle/download/$token")
+                    .get()
+                    .build()
 
-            // 2. Download zip payload
-            val dlReq = Request.Builder()
-                .url("$API_URL/subtitle/download/$token")
-                .get()
-                .build()
-
-            val dlResp = client.newCall(dlReq).execute()
-            if (!dlResp.isSuccessful) return@withContext null
-
-            val zipBytes = dlResp.body?.bytes() ?: return@withContext null
-
-            // 3. Extract .srt or .vtt file
-            val subDir = File(context.cacheDir, "subtitles").apply { mkdirs() }
-            ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
-                var entry = zis.nextEntry
-                while (entry != null) {
-                    val entryName = entry.name
-                    if (entryName.endsWith(".srt", ignoreCase = true) || entryName.endsWith(".vtt", ignoreCase = true)) {
-                        val ext = if (entryName.endsWith(".vtt", ignoreCase = true)) "vtt" else "srt"
-                        val safeLang = subtitle.language.lowercase().replace(" ", "_")
-                        val outFile = File(subDir, "sub_${safeLang}_${System.currentTimeMillis()}.$ext")
-                        outFile.outputStream().use { fos ->
-                            zis.copyTo(fos)
+                val dlResp = client.newCall(dlReq).execute()
+                if (dlResp.isSuccessful) {
+                    val bytes = dlResp.body?.bytes()
+                    if (bytes != null && bytes.isNotEmpty()) {
+                        // Check if direct raw text .srt or .vtt
+                        val asString = try { String(bytes, Charsets.UTF_8) } catch (_: Throwable) { "" }
+                        if (asString.contains("-->")) {
+                            val outFile = File(subDir, "sub_${safeLang}_${System.currentTimeMillis()}.srt")
+                            outFile.writeText(asString)
+                            Log.i(TAG, "Saved raw text subtitle: ${outFile.absolutePath}")
+                            return@withContext outFile
                         }
-                        Log.i(TAG, "Successfully downloaded & extracted subtitle: ${outFile.absolutePath} (${outFile.length()} bytes)")
-                        return@withContext outFile
+
+                        // Try extracting from zip
+                        try {
+                            ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
+                                var entry = zis.nextEntry
+                                while (entry != null) {
+                                    val entryName = entry.name
+                                    if (entryName.endsWith(".srt", ignoreCase = true) || entryName.endsWith(".vtt", ignoreCase = true)) {
+                                        val ext = if (entryName.endsWith(".vtt", ignoreCase = true)) "vtt" else "srt"
+                                        val outFile = File(subDir, "sub_${safeLang}_${System.currentTimeMillis()}.$ext")
+                                        outFile.outputStream().use { fos -> zis.copyTo(fos) }
+                                        Log.i(TAG, "Extracted zip subtitle: ${outFile.absolutePath}")
+                                        return@withContext outFile
+                                    }
+                                    entry = zis.nextEntry
+                                }
+                            }
+                        } catch (zipEx: Throwable) {
+                            Log.w(TAG, "Zip extraction failed: ${zipEx.message}")
+                        }
                     }
-                    entry = zis.nextEntry
                 }
+            }
+
+            // 3. Fallback: If preview has valid subtitle timestamps
+            if (previewText.contains("-->")) {
+                val outFile = File(subDir, "sub_${safeLang}_${System.currentTimeMillis()}.srt")
+                outFile.writeText(previewText)
+                Log.i(TAG, "Saved preview fallback subtitle: ${outFile.absolutePath}")
+                return@withContext outFile
             }
 
             null
