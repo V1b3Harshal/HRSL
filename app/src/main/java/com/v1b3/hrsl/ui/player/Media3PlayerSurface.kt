@@ -315,6 +315,29 @@ fun Media3PlayerSurface(
                         audioTracks = audios
                         subtitleTracks = subs
                         videoTracks = vids.distinctBy { it.label }.sortedByDescending { it.height }
+                        // Auto-lock selected web subtitle track into trackSelectionParameters
+                        val activeWebSub = downloadedSubtitles.firstOrNull { it.id == selectedWebSubId }
+                        if (activeWebSub != null) {
+                            for (group in tracks.groups) {
+                                if (group.type == C.TRACK_TYPE_TEXT) {
+                                    for (i in 0 until group.length) {
+                                        val fmt = group.getTrackFormat(i)
+                                        if (fmt.label?.contains("Web") == true || fmt.language?.equals(activeWebSub.language, true) == true) {
+                                            this@apply.trackSelectionParameters = this@apply.trackSelectionParameters.buildUpon()
+                                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                                .setOverrideForType(
+                                                    androidx.media3.common.TrackSelectionOverride(
+                                                        group.mediaTrackGroup,
+                                                        listOf(i)
+                                                    )
+                                                )
+                                                .build()
+                                            break
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 })
             }
@@ -339,7 +362,7 @@ fun Media3PlayerSurface(
                 .setMimeType(if (activeSub.file.name.endsWith(".vtt", ignoreCase = true)) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP)
                 .setLanguage(activeSub.language.lowercase())
                 .setLabel("${activeSub.language} (Web)")
-                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED)
                 .build()
 
             val subMediaSource = SingleSampleMediaSource.Factory(DefaultDataSource.Factory(context))
@@ -382,7 +405,7 @@ fun Media3PlayerSurface(
                 .setMimeType(if (activeSub.file.name.endsWith(".vtt", ignoreCase = true)) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP)
                 .setLanguage(activeSub.language.lowercase())
                 .setLabel("${activeSub.language} (Web)")
-                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED)
                 .build()
 
             val subMediaSource = SingleSampleMediaSource.Factory(DefaultDataSource.Factory(context))
