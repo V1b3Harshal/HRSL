@@ -104,6 +104,9 @@ object ImdbVerifier {
                         memoryCache[clean.lowercase()] = isLegit
                         if (isLegit) {
                             result.add(origTitle)
+                        } else {
+                            // Automatically feed unverified crap into Worker's learning blocklist
+                            reportBlocked(clean, "unverified_batch_drop")
                         }
                     }
                 }
@@ -140,13 +143,13 @@ object ImdbVerifier {
         } catch (_: Throwable) {}
     }
 
-    private fun cleanTitleForCheck(title: String): String {
+    fun cleanTitleForCheck(title: String): String {
         return title
-            .substringBefore(" - ")
-            .substringBefore(" – ")
-            .substringBefore(" : ")
-            .replace(Regex("(?i)\\b(s\\d+e\\d+|season \\d+|episode \\d+).*"), "")
-            .replace(".", " ")
+            .replace(Regex("\\[[^\\]]*\\]|\\([^\\)]*\\)"), " ")
+            .replace(Regex("(?i)\\b(?:s\\d+\\s*(?:to|-)\\s*s?\\d+|season\\s*\\d+\\s*(?:to|-)\\s*\\d+|complete\\s*(?:series|season)?|s\\d+e\\d+|season\\s*\\d+|episode\\s*\\d+|ep\\s*\\d+).*"), " ")
+            .replace(Regex("[-–:]+"), " ")
+            .replace(Regex("[^a-zA-Z0-9 ]+"), " ")
+            .replace(Regex("\\s+"), " ")
             .trim()
     }
 }

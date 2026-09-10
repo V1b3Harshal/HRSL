@@ -146,7 +146,21 @@ fun HomeScreen(
                         }
                     }
 
-                    val cleanSections = com.v1b3.hrsl.core.filter.ContentFilter.filterSections(loadedSections, p.name)
+                    val localFiltered = com.v1b3.hrsl.core.filter.ContentFilter.filterSections(loadedSections, p.name)
+                    val cleanSections = if (p.name.contains("MovieBox", ignoreCase = true)) {
+                        val allTitles = localFiltered.flatMap { it.list }.map { it.name }.distinct()
+                        if (allTitles.isNotEmpty()) {
+                            val legitSet = com.v1b3.hrsl.core.filter.ImdbVerifier.batchVerify(allTitles)
+                            localFiltered.mapNotNull { sec ->
+                                val verifiedList = sec.list.filter { legitSet.contains(it.name) }
+                                if (verifiedList.isNotEmpty()) {
+                                    HomePageList(sec.name, verifiedList, sec.isHorizontalImages)
+                                } else null
+                            }
+                        } else localFiltered
+                    } else {
+                        localFiltered
+                    }
 
                     withContext(Dispatchers.Main) {
                         val idx = providerBlocks.indexOfFirst { it.providerName.equals(p.name, ignoreCase = true) }
