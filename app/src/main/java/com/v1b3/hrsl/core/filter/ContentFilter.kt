@@ -22,8 +22,10 @@ object ContentFilter {
         "fliz|" +
         "hot\\s*shots|" +
         "hot\\s*web\\s*series|" +
+        "hot\\s*romance|" +
+        "erotic\\s*romance|" +
+        "adult\\s*romance|" +
         "chikooflix|" +
-        "desipapa|" +
         "boon|" +
         "neonx|" +
         "uncensored\\s*(?:adult|video|episodes?)|" +
@@ -37,7 +39,7 @@ object ContentFilter {
         ")\\b"
     )
 
-    private val BLOCKED_SECTIONS = Regex("(?i)\\b(18\\+|adult|erotica?|hot\\s*movies|hot\\s*web|uncensored)\\b")
+    private val BLOCKED_SECTIONS = Regex("(?i)\\b(18\\+|adult|erotica?|hot\\s*movies|hot\\s*web|hot\\s*romance|erotic\\s*romance|uncensored)\\b")
 
     /**
      * Checks if an item is a legitimate film or TV show.
