@@ -186,7 +186,9 @@ fun Media3PlayerSurface(
     title: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    initialIndex: Int = 0
+    initialIndex: Int = 0,
+    season: Int = 0,
+    episode: Int = 0
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -218,8 +220,26 @@ fun Media3PlayerSurface(
     var activeSubCues by remember { mutableStateOf<List<SubtitleCue>>(emptyList()) }
 
     // Online Subtitles State
+    val initialSubQuery = remember(title, season, episode) {
+        if (season > 0 && episode > 0) {
+            val cleanBase = title.replace(Regex("(?i)\\b(s\\d+e\\d+|season \\d+|episode \\d+).*"), "").trim()
+            val seTag = String.format(java.util.Locale.US, "S%02dE%02d", season, episode)
+            if (cleanBase.isNotBlank()) "$cleanBase $seTag" else "$title $seTag"
+        } else {
+            val epMatch = Regex("(?i)(?:season\\s*(\\d+))?\\s*(?:episode|ep)\\s*(\\d+)").find(title)
+            if (epMatch != null) {
+                val sNum = epMatch.groupValues[1].toIntOrNull() ?: 1
+                val eNum = epMatch.groupValues[2].toIntOrNull() ?: 1
+                val cleanBase = title.replace(epMatch.value, "").replace(Regex("[-–:]+$"), "").trim()
+                val seTag = String.format(java.util.Locale.US, "S%02dE%02d", sNum, eNum)
+                "$cleanBase $seTag".trim()
+            } else {
+                title
+            }
+        }
+    }
     var showOnlineSubDialog by remember { mutableStateOf(false) }
-    var onlineSubQuery by remember { mutableStateOf(title) }
+    var onlineSubQuery by remember(initialSubQuery) { mutableStateOf(initialSubQuery) }
     var onlineSubResults by remember { mutableStateOf<List<OnlineSubtitle>>(emptyList()) }
     var isSearchingOnlineSubs by remember { mutableStateOf(false) }
     var isDownloadingSub by remember { mutableStateOf(false) }
@@ -228,9 +248,10 @@ fun Media3PlayerSurface(
 
     LaunchedEffect(showOnlineSubDialog) {
         if (showOnlineSubDialog && !onlineSubSearchTriggered) {
+            onlineSubQuery = initialSubQuery
             onlineSubSearchTriggered = true
             isSearchingOnlineSubs = true
-            onlineSubResults = OnlineSubtitleManager.searchSubtitles(onlineSubQuery)
+            onlineSubResults = OnlineSubtitleManager.searchSubtitles(initialSubQuery)
             isSearchingOnlineSubs = false
         }
     }

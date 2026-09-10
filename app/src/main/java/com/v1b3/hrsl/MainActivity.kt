@@ -146,6 +146,7 @@ class MainActivity : AppCompatActivity() {
                                     }
 
                                     // 2. Cache Miss: Execute verified native provider extraction
+                                    PluginLoader.ensureDecrypted(this@MainActivity)
                                     val provider = PluginLoader.getProvider(providerName)
                                     if (provider != null) {
                                         val resolved = mutableListOf<StreamItem>()
@@ -168,12 +169,21 @@ class MainActivity : AppCompatActivity() {
                                             subtitleCallback = {}
                                         ) { link ->
                                             if (link.url.isNotBlank()) {
+                                                Log.i(TAG, "DEBUG LINK: url=${link.url} referer=${link.referer} headers=${link.headers}")
+                                                val mergedHeaders = link.headers.toMutableMap()
+                                                if (link.referer.isNotBlank()) {
+                                                    mergedHeaders["Referer"] = link.referer
+                                                    mergedHeaders["referer"] = link.referer
+                                                }
+                                                if (!mergedHeaders.containsKey("User-Agent") && !mergedHeaders.containsKey("user-agent")) {
+                                                    mergedHeaders["User-Agent"] = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                                                }
                                                 val stream = StreamItem(
                                                     name = link.name,
                                                     url = link.url,
                                                     quality = link.quality.toString(),
                                                     format = link.type.name,
-                                                    headers = link.headers
+                                                    headers = mergedHeaders
                                                 )
                                                 if (resolved.none { it.url == stream.url }) {
                                                     resolved.add(stream)
@@ -191,7 +201,7 @@ class MainActivity : AppCompatActivity() {
                                                             season = season,
                                                             episode = episode,
                                                             streamUrl = link.url,
-                                                            headers = link.headers
+                                                            headers = mergedHeaders
                                                         )
                                                     }
                                                 }
@@ -230,6 +240,8 @@ class MainActivity : AppCompatActivity() {
                             Media3PlayerSurface(
                                 streams = streamList,
                                 title = title,
+                                season = season,
+                                episode = episode,
                                 onBack = { navController.popBackStack() }
                             )
                         }

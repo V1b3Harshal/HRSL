@@ -93,7 +93,7 @@ object OnlineSubtitleManager {
 
             val parsedList = mutableListOf<OnlineSubtitle>()
             val epPattern = if (seasonNum != null && episodeNum != null) {
-                Regex("(?i)\\b(s0?${seasonNum}e0?${episodeNum}|${seasonNum}x0?${episodeNum}|e0?${episodeNum})\\b")
+                Regex("(?i)\\b(s0?${seasonNum}[._ -]?e0?${episodeNum}|${seasonNum}x0?${episodeNum}|e0?${episodeNum}|(?:episode|ep)[._ -]?0?${episodeNum})\\b")
             } else null
 
             for (i in 0 until subtitlesArray.length()) {
@@ -117,9 +117,10 @@ object OnlineSubtitleManager {
                 )
             }
 
-            // If episode was specified, prioritize episode matches at the top of the list
+            // If episode was specified, strictly filter to matching episode subtitles (fallback to all if zero matches)
             val sortedList = if (epPattern != null) {
-                parsedList.sortedByDescending { epPattern.containsMatchIn(it.releaseInfo) }
+                val matched = parsedList.filter { epPattern.containsMatchIn(it.releaseInfo) }
+                if (matched.isNotEmpty()) matched else parsedList.sortedByDescending { epPattern.containsMatchIn(it.releaseInfo) }
             } else {
                 parsedList
             }
