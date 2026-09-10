@@ -1,5 +1,6 @@
 package com.v1b3.hrsl
 
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -130,6 +131,13 @@ class MainActivity : AppCompatActivity() {
                         val season = backStackEntry.arguments?.getInt("season") ?: 0
                         val episode = backStackEntry.arguments?.getInt("episode") ?: 0
 
+                        DisposableEffect(Unit) {
+                            val origOrientation = requestedOrientation
+                            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            onDispose {
+                                requestedOrientation = origOrientation
+                            }
+                        }
                         var streamList by remember { mutableStateOf<List<StreamItem>>(emptyList()) }
                         var isLoading by remember { mutableStateOf(true) }
 
