@@ -146,11 +146,13 @@ fun HomeScreen(
                         }
                     }
 
+                    val cleanSections = com.v1b3.hrsl.core.filter.ContentFilter.filterSections(loadedSections, p.name)
+
                     withContext(Dispatchers.Main) {
                         val idx = providerBlocks.indexOfFirst { it.providerName.equals(p.name, ignoreCase = true) }
                         if (idx >= 0) {
                             providerBlocks[idx] = providerBlocks[idx].copy(
-                                sections = loadedSections,
+                                sections = cleanSections,
                                 isLoading = false,
                                 error = null
                             )

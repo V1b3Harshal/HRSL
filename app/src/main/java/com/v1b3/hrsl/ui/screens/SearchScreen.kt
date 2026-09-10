@@ -102,7 +102,9 @@ fun SearchScreen(
                     activeProviders.map { p ->
                         async {
                             try {
-                                p.search(trimmed)?.map { s -> ProviderSearchResult(s, p.name) } ?: emptyList()
+                                p.search(trimmed)
+                                    ?.filter { com.v1b3.hrsl.core.filter.ContentFilter.isLegit(it, p.name) }
+                                    ?.map { s -> ProviderSearchResult(s, p.name) } ?: emptyList()
                             } catch (e: Throwable) {
                                 Log.w("HRSL-SearchScreen", "Search error on ${p.name}: ${e.message}")
                                 emptyList()

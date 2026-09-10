@@ -1,0 +1,101 @@
+package com.v1b3.hrsl.core.filter
+
+import com.lagradost.cloudstream3.HomePageList
+import com.lagradost.cloudstream3.SearchResponse
+
+object ContentFilter {
+    // Strict regex matching unmonitored adult platforms, B-grade erotica, and explicit scraper tags
+    private val ADULT_PATTERN = Regex(
+        "(?i)\\b(" +
+        "18\\s*\\+|" +
+        "18\\s*plus|" +
+        "xxx|" +
+        "porn\\w*|" +
+        "erotic\\w*|" +
+        "jav|" +
+        "hentai|" +
+        "nsfw|" +
+        "ullu|" +
+        "kooku|" +
+        "primeplay|" +
+        "rabbit\\s*movies|" +
+        "fliz|" +
+        "hot\\s*shots|" +
+        "hot\\s*web\\s*series|" +
+        "chikooflix|" +
+        "desipapa|" +
+        "boon|" +
+        "neonx|" +
+        "uncensored\\s*(?:adult|video|episodes?)|" +
+        "desi\\s*bhabhi|" +
+        "sexy?\\s*(?:video|clip|scene)|" +
+        "gupchup|" +
+        "hunters|" +
+        "cinemadaddi|" +
+        "mangoflix|" +
+        "besharams" +
+        ")\\b"
+    )
+
+    private val BLOCKED_SECTIONS = Regex("(?i)\\b(18\\+|adult|erotica?|hot\\s*movies|hot\\s*web|uncensored)\\b")
+
+    /**
+     * Checks if an item is a legitimate film or TV show.
+     * CNCVerse providers (Netflix, Prime, Hotstar, Disney, Marvel) are already 100% verified and pass immediately.
+     * Unmonitored scrapers (MovieBox, MovieBoxIN) are strictly filtered.
+     */
+    fun isLegit(item: SearchResponse, providerName: String): Boolean {
+        // CNCVerse providers only carry verified OTT content
+        if (isCncVerseProvider(providerName)) {
+            return true
+        }
+
+        val name = item.name
+        val url = item.url
+        val poster = item.posterUrl ?: ""
+
+        if (ADULT_PATTERN.containsMatchIn(name)) return false
+        if (ADULT_PATTERN.containsMatchIn(url) || ADULT_PATTERN.containsMatchIn(poster)) return false
+
+        return true
+    }
+
+    /**
+     * Checks if a catalog rail / section name is legitimate.
+     */
+    fun isLegitSection(sectionName: String, providerName: String): Boolean {
+        if (!providerName.contains("MovieBox", ignoreCase = true)) {
+            return true
+        }
+        return !BLOCKED_SECTIONS.containsMatchIn(sectionName)
+    }
+
+    /**
+     * Filters home catalog sections for MovieBox / MovieBoxIN.
+     */
+    fun filterSections(sections: List<HomePageList>, providerName: String): List<HomePageList> {
+        if (!providerName.contains("MovieBox", ignoreCase = true)) {
+            return sections
+        }
+
+        return sections.mapNotNull { section ->
+            if (!isLegitSection(section.name, providerName)) return@mapNotNull null
+            val cleanList = section.list.filter { isLegit(it, providerName) }
+            if (cleanList.isNotEmpty()) {
+                HomePageList(section.name, cleanList, section.isHorizontalImages)
+            } else {
+                null
+            }
+        }
+    }
+
+    private fun isCncVerseProvider(providerName: String): Boolean {
+        return providerName.contains("Netflix", ignoreCase = true) ||
+                providerName.contains("Prime", ignoreCase = true) ||
+                providerName.contains("Hotstar", ignoreCase = true) ||
+                providerName.contains("Disney", ignoreCase = true) ||
+                providerName.contains("Marvel", ignoreCase = true) ||
+                providerName.contains("Star Wars", ignoreCase = true) ||
+                providerName.contains("Pixar", ignoreCase = true)
+    }
+}
