@@ -221,20 +221,25 @@ fun Media3PlayerSurface(
 
     // Online Subtitles State
     val initialSubQuery = remember(title, season, episode) {
+        val showName = title
+            .substringBefore(" - ")
+            .substringBefore(" – ")
+            .substringBefore(" : ")
+            .replace(Regex("(?i)\\b(s\\d+e\\d+|season \\d+|episode \\d+).*"), "")
+            .trim()
+
         if (season > 0 && episode > 0) {
-            val cleanBase = title.replace(Regex("(?i)\\b(s\\d+e\\d+|season \\d+|episode \\d+).*"), "").trim()
-            val seTag = String.format(java.util.Locale.US, "S%02dE%02d", season, episode)
-            if (cleanBase.isNotBlank()) "$cleanBase $seTag" else "$title $seTag"
+            val seTag = String.format(java.util.Locale.US, "s%02de%02d", season, episode)
+            if (showName.isNotBlank()) "$showName $seTag" else "$title $seTag"
         } else {
             val epMatch = Regex("(?i)(?:season\\s*(\\d+))?\\s*(?:episode|ep)\\s*(\\d+)").find(title)
             if (epMatch != null) {
                 val sNum = epMatch.groupValues[1].toIntOrNull() ?: 1
                 val eNum = epMatch.groupValues[2].toIntOrNull() ?: 1
-                val cleanBase = title.replace(epMatch.value, "").replace(Regex("[-–:]+$"), "").trim()
-                val seTag = String.format(java.util.Locale.US, "S%02dE%02d", sNum, eNum)
-                "$cleanBase $seTag".trim()
+                val seTag = String.format(java.util.Locale.US, "s%02de%02d", sNum, eNum)
+                "$showName $seTag".trim()
             } else {
-                title
+                showName.ifBlank { title }
             }
         }
     }
