@@ -18,6 +18,9 @@ class FixedNextRenderersFactory(context: Context) : NextRenderersFactory(context
         extensionRendererMode: Int,
         out: ArrayList<Renderer>
     ) {
-        out.add(TextRenderer(output, outputLooper))
+        val renderer = TextRenderer(output, outputLooper).apply {
+            experimentalSetLegacyDecodingEnabled(true)
+        }
+        out.add(renderer)
     }
 }

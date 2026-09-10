@@ -279,6 +279,10 @@ fun Media3PlayerSurface(
                             totalDuration = duration.coerceAtLeast(0L)
                         }
                     }
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        android.util.Log.e("HRSL-Player", "Playback error: ${error.errorCodeName} (${error.errorCode}): ${error.message}", error)
+                        gestureIndicatorText = "Error: ${error.errorCodeName}"
+                    }
 
                     override fun onTracksChanged(tracks: Tracks) {
                         val audios = mutableListOf<PlayerTrack>()
@@ -348,7 +352,7 @@ fun Media3PlayerSurface(
 
         exoPlayer.setMediaSource(finalSource, currentPos)
         exoPlayer.prepare()
-        exoPlayer.playWhenReady = wasPlaying
+        exoPlayer.playWhenReady = true
 
         if (activeSub != null) {
             exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
@@ -640,7 +644,22 @@ fun Media3PlayerSurface(
 
                     IconButton(
                         onClick = {
-                            if (isPlaying) exoPlayer.pause() else exoPlayer.play()
+                            when {
+                                exoPlayer.playerError != null || exoPlayer.playbackState == Player.STATE_IDLE -> {
+                                    exoPlayer.prepare()
+                                    exoPlayer.play()
+                                }
+                                exoPlayer.playbackState == Player.STATE_ENDED -> {
+                                    exoPlayer.seekTo(0)
+                                    exoPlayer.play()
+                                }
+                                exoPlayer.isPlaying -> {
+                                    exoPlayer.pause()
+                                }
+                                else -> {
+                                    exoPlayer.play()
+                                }
+                            }
                         },
                         modifier = Modifier
                             .size(72.dp)
