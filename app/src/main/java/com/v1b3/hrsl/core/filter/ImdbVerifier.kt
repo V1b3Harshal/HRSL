@@ -54,8 +54,8 @@ object ImdbVerifier {
             Log.w(TAG, "Worker verification error for \"$title\": ${e.message}")
         }
 
-        // On network failure or timeout, default to pass to avoid breaking user experience
-        true
+        // Strict verification: Reject unverified scraper content
+        false
     }
 
     /**
@@ -110,8 +110,7 @@ object ImdbVerifier {
             }
         } catch (e: Throwable) {
             Log.w(TAG, "Batch verify error: ${e.message}")
-            // Fallback: don't block on network error
-            result.addAll(needed)
+            // Strict drop: Do NOT add unverified items
         }
 
         result

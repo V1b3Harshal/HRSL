@@ -1,5 +1,6 @@
 package com.v1b3.hrsl.core.filter
 
+import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.HomePageList
 import com.lagradost.cloudstream3.SearchResponse
 
@@ -30,7 +31,20 @@ object ContentFilter {
         "neonx|" +
         "uncensored\\s*(?:adult|video|episodes?)|" +
         "desi\\s*bhabhi|" +
-        "sexy?\\s*(?:video|clip|scene)|" +
+        "bhabhi|" +
+        "aunty|" +
+        "sexy?\\s*(?:video|clip|scene|movie)?|" +
+        "hot\\s*scenes?|" +
+        "bold\\s*scenes?|" +
+        "unrated\\s*(?:version|edition|scenes?)|" +
+        "leaked\\s*(?:video|mms)|" +
+        "mms|" +
+        "webcam|" +
+        "nude|" +
+        "naked|" +
+        "strip\\s*(?:club|show|tease)?|" +
+        "escort|" +
+        "call\\s*girl|" +
         "gupchup|" +
         "hunters|" +
         "cinemadaddi|" +
@@ -51,6 +65,24 @@ object ContentFilter {
         if (isCncVerseProvider(providerName)) {
             return true
         }
+        // Strictly require valid poster image (scrapers often have missing/broken covers)
+        if (item.posterUrl.isNullOrBlank()) {
+            return false
+        }
+
+        // Strictly require valid Movie or TV series category
+        val validTypes = setOf(
+            TvType.Movie,
+            TvType.TvSeries,
+            TvType.AnimeMovie,
+            TvType.Cartoon,
+            TvType.Anime,
+            TvType.AsianDrama,
+            TvType.Documentary
+        )
+        if (item.type != null && !validTypes.contains(item.type)) {
+            return false
+        }
 
         val name = item.name
         val url = item.url
@@ -63,7 +95,6 @@ object ContentFilter {
     }
     /**
      * Validates full media details from MovieBox / MovieBoxIN.
-     * Checks title, tags, and plot summary for adult / B-grade markers.
      */
     fun isLegitLoadResponse(resp: com.lagradost.cloudstream3.LoadResponse, providerName: String): Boolean {
         if (isCncVerseProvider(providerName)) return true
