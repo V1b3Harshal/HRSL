@@ -102,9 +102,18 @@ fun SearchScreen(
                     activeProviders.map { p ->
                         async {
                             try {
-                                p.search(trimmed)
+                                val rawItems = p.search(trimmed)
                                     ?.filter { com.v1b3.hrsl.core.filter.ContentFilter.isLegit(it, p.name) }
-                                    ?.map { s -> ProviderSearchResult(s, p.name) } ?: emptyList()
+                                    ?: emptyList()
+
+                                val verifiedItems = if (p.name.contains("MovieBox", ignoreCase = true) && rawItems.isNotEmpty()) {
+                                    val legitSet = com.v1b3.hrsl.core.filter.ImdbVerifier.batchVerify(rawItems.map { it.name })
+                                    rawItems.filter { legitSet.contains(it.name) }
+                                } else {
+                                    rawItems
+                                }
+
+                                verifiedItems.map { s -> ProviderSearchResult(s, p.name) }
                             } catch (e: Throwable) {
                                 Log.w("HRSL-SearchScreen", "Search error on ${p.name}: ${e.message}")
                                 emptyList()

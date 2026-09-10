@@ -54,7 +54,11 @@ fun DetailsScreen(
         withContext(Dispatchers.IO) {
             try {
                 val raw = p.load(url)
-                if (raw != null && !com.v1b3.hrsl.core.filter.ContentFilter.isLegitLoadResponse(raw, providerName)) {
+                val isLegit = raw != null &&
+                        com.v1b3.hrsl.core.filter.ContentFilter.isLegitLoadResponse(raw, providerName) &&
+                        (!providerName.contains("MovieBox", ignoreCase = true) || com.v1b3.hrsl.core.filter.ImdbVerifier.verifyTitle(raw.name))
+
+                if (raw != null && !isLegit) {
                     loadResponse = null
                     isBlocked = true
                 } else {
