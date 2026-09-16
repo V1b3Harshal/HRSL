@@ -55,7 +55,8 @@ data class StreamItem(
     val name: String? = null,
     val quality: String? = null,
     val format: String = "M3U8",
-    val headers: Map<String, String> = emptyMap()
+    val headers: Map<String, String> = emptyMap(),
+    val provider: String = ""
 )
 
 sealed interface Resource<out T> {

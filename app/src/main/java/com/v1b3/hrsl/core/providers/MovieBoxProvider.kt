@@ -327,15 +327,18 @@ object MovieBoxProvider {
                     headers = headers
                 )
                 results.add(item)
+            }
 
-                // 3. Background Seed to Cloudflare KV Edge Cache
+            // 3. Background Seed primary resolved stream to Cloudflare D1 Edge Cache (1 write per title)
+            val primary = results.firstOrNull()
+            if (primary != null) {
                 EdgeCacheClient.seedToEdge(
                     provider = "moviebox",
                     id = subjectId,
                     season = season,
                     episode = episode,
-                    streamUrl = url,
-                    headers = headers
+                    streamUrl = primary.url,
+                    headers = primary.headers
                 )
             }
         } catch (e: Throwable) {

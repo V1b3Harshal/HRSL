@@ -10,7 +10,7 @@ android {
 
     defaultConfig {
         applicationId = "com.v1b3.hrsl"
-        minSdk = 26
+        minSdk = 34
         targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
@@ -24,8 +24,12 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             signingConfig = signingConfigs.getByName("debug")
         }
         debug {
@@ -105,4 +109,7 @@ dependencies {
 
     // Explicit NiceHttp 0.4.18 required by precompiled DEX plugins
     implementation("com.github.Blatzar:NiceHttp:0.4.18")
+
+    // Ktor HTTP required by FourKHDHub and CloudStream extractors
+    implementation("io.ktor:ktor-http:3.5.0")
 }

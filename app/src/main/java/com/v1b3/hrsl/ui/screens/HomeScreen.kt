@@ -59,13 +59,16 @@ data class ProviderCatalogBlock(
 
 fun getProviderBrandColor(name: String): Color {
     return when {
+        name.contains("4K HDHUB", ignoreCase = true) || name.contains("FourKHDHub", ignoreCase = true) -> Color(0xFF00E5FF) // Electric Cyan
         name.contains("Netflix", ignoreCase = true) -> Color(0xFFE50914) // Netflix Red
-        name.contains("MovieBoxIN", ignoreCase = true) -> Color(0xFFFF5722) // Deep Orange
-        name.contains("MovieBox", ignoreCase = true) -> Color(0xFFFFB800) // Gold / Amber
         name.contains("Prime", ignoreCase = true) -> Color(0xFF00A8E1) // Prime Blue
         name.contains("Hotstar", ignoreCase = true) -> Color(0xFF0084FF) // Hotstar Cyan
         name.contains("Disney", ignoreCase = true) -> Color(0xFF113CCF) // Disney Royal Blue
         name.contains("Marvel", ignoreCase = true) -> Color(0xFFE23636) // Marvel Red
+        name.contains("Star Wars", ignoreCase = true) -> Color(0xFFFFE81F) // Star Wars Yellow
+        name.contains("Pixar", ignoreCase = true) -> Color(0xFF4FC3F7) // Pixar Sky Blue
+        name.contains("MovieBoxIN", ignoreCase = true) -> Color(0xFFFF5722) // Deep Orange
+        name.contains("MovieBox", ignoreCase = true) -> Color(0xFFFFB800) // Gold / Amber
         else -> Color(0xFF9C27B0) // Purple
     }
 }
@@ -78,13 +81,33 @@ fun HomeScreen(
 ) {
     val allLoadedProviders = PluginLoader.loadedProviders
 
-    // Ordered primary providers for clean catalog isolation
-    val primaryProviders = remember(allLoadedProviders) {
-        val priorityOrder = listOf("MovieBox", "Netflix", "Prime Video", "MovieBoxIN", "Hotstar", "Disney")
+    // Ordered primary providers for clean catalog isolation:
+    // 1. 4K HDHUB at the top
+    // 2. CNCVerse (Netflix, Prime Video, Hotstar, Disney, Marvel, Star Wars, Pixar)
+    // 3. MovieBox & MovieBoxIN
+    val primaryProviders = remember(allLoadedProviders.toList()) {
+        val priorityOrder = listOf(
+            "4K HDHUB",
+            "FourKHDHub",
+            "Netflix",
+            "Prime Video",
+            "Hotstar",
+            "Disney",
+            "Marvel",
+            "Star Wars",
+            "Pixar",
+            "MovieBox",
+            "MovieBoxIN"
+        )
         val ordered = mutableListOf<MainAPI>()
         for (name in priorityOrder) {
-            val found = allLoadedProviders.firstOrNull { it.name.equals(name, ignoreCase = true) }
-            if (found != null) ordered.add(found)
+            val found = allLoadedProviders.firstOrNull {
+                it.name.equals(name, ignoreCase = true) ||
+                (name == "4K HDHUB" && it.name.contains("HDHUB", ignoreCase = true))
+            }
+            if (found != null && !ordered.any { it.name.equals(found.name, ignoreCase = true) }) {
+                ordered.add(found)
+            }
         }
         // Append any extra loaded providers
         for (p in allLoadedProviders) {
@@ -122,7 +145,8 @@ fun HomeScreen(
         primaryProviders.forEach { p ->
             launch(Dispatchers.IO) {
                 try {
-                    val pages = p.mainPage
+                    val rawPages = p.mainPage
+                    val pages = com.v1b3.hrsl.core.filter.ContentFilter.curateCategories(rawPages, p.name)
                     val loadedSections: List<HomePageList> = if (pages.isEmpty()) {
                         val req = MainPageRequest("Home", "", false)
                         p.getMainPage(1, req)?.items ?: emptyList()
@@ -130,7 +154,7 @@ fun HomeScreen(
                         val req = MainPageRequest(pages[0].name, pages[0].data, pages[0].horizontalImages)
                         p.getMainPage(1, req)?.items ?: emptyList()
                     } else {
-                        // Query all defined mainPage categories concurrently in parallel
+                        // Query curated mainPage categories concurrently in parallel
                         coroutineScope {
                             pages.map { mData ->
                                 async {
@@ -147,19 +171,39 @@ fun HomeScreen(
                     }
 
                     val localFiltered = com.v1b3.hrsl.core.filter.ContentFilter.filterSections(loadedSections, p.name)
-                    val cleanSections = if (p.name.contains("MovieBox", ignoreCase = true)) {
+                    val verifiedSections = if (p.name.contains("MovieBox", ignoreCase = true)) {
                         val allTitles = localFiltered.flatMap { it.list }.map { it.name }.distinct()
                         if (allTitles.isNotEmpty()) {
-                            val legitSet = com.v1b3.hrsl.core.filter.ImdbVerifier.batchVerify(allTitles)
-                            localFiltered.mapNotNull { sec ->
-                                val verifiedList = sec.list.filter { legitSet.contains(it.name) }
-                                if (verifiedList.isNotEmpty()) {
-                                    HomePageList(sec.name, verifiedList, sec.isHorizontalImages)
-                                } else null
+                            val legitSet = try {
+                                com.v1b3.hrsl.core.filter.ImdbVerifier.batchVerify(allTitles)
+                            } catch (e: Throwable) {
+                                Log.w("HRSL-Home", "IMDb batch verify failed for ${p.name}: ${e.message}")
+                                emptySet()
+                            }
+                            if (legitSet.isNotEmpty()) {
+                                localFiltered.mapNotNull { sec ->
+                                    val verifiedList = sec.list.filter { legitSet.contains(it.name) }
+                                    if (verifiedList.isNotEmpty()) {
+                                        HomePageList(sec.name, verifiedList, sec.isHorizontalImages)
+                                    } else null
+                                }
+                            } else {
+                                localFiltered
                             }
                         } else localFiltered
                     } else {
                         localFiltered
+                    }
+
+                    // Apply cross-section deduplication and prune thin rails (< 4 items) exclusively for MovieBox & MovieBoxIN
+                    val cleanSections = if (p.name.contains("MovieBox", ignoreCase = true)) {
+                        com.v1b3.hrsl.core.filter.ContentFilter.deduplicateAndPruneSections(
+                            verifiedSections,
+                            p.name,
+                            minItemsPerSection = 4
+                        )
+                    } else {
+                        verifiedSections
                     }
 
                     withContext(Dispatchers.Main) {
@@ -305,13 +349,26 @@ fun HomeScreen(
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues),
-            contentPadding = PaddingValues(bottom = 40.dp)
-        ) {
+        if (primaryProviders.isEmpty() || (displayedBlocks.isEmpty() && providerBlocks.isEmpty())) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(
+                    color = Color(0xFF00E5FF),
+                    modifier = Modifier.size(40.dp)
+                )
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues),
+                contentPadding = PaddingValues(bottom = 40.dp)
+            ) {
             // 1. Multi-Provider Hero Spotlight Section
             if (heroSpotlights.isNotEmpty()) {
                 item(key = "multi_provider_hero_section") {
@@ -340,6 +397,7 @@ fun HomeScreen(
             }
         }
     }
+}
 }
 
 /**

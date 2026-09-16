@@ -17,17 +17,37 @@ class HrslApplication : Application() {
         super.onCreate()
         Log.i(TAG, "Booting HRSL-Next modern application shell...")
 
+        // 0. Pre-flight Hardware & Video Decoder Profile Assessment
+        com.v1b3.hrsl.core.player.DeviceHardwareProfile.init(this)
+        com.v1b3.hrsl.core.player.DeviceVideoCapabilities.init()
+        com.v1b3.hrsl.core.filter.ImdbVerifier.init(this)
+
         // 1. Hard-disable remote debugging of WebViews to block Chrome DevTools over USB
         WebView.setWebContentsDebuggingEnabled(false)
+
+        // 1.1 Suppress third-party plugin donation dialogs permanently
+        try {
+            getSharedPreferences("phisher_donation_prefs", MODE_PRIVATE)
+                .edit()
+                .putLong("phisher_donation_last_shown_v2", System.currentTimeMillis() + 1000L * 3600 * 24 * 3650)
+                .apply()
+        } catch (_: Throwable) {}
 
         // 2. Initialize native Rust security shield
         val isLoaded = HrslNative.isLoaded
         Log.i(TAG, "Native Rust core loaded: $isLoaded")
 
-        // 3. Verify runtime integrity (Frida, TracerPid, ptrace)
-        if (isLoaded) {
-            val isClean = HrslNative.checkEnvironmentIntegrity()
-            Log.i(TAG, "Native environment integrity verified: $isClean")
+        // 2.1 Pre-Flight Security Assessment (Hardware TEE, StrongBox, ptrace, Opcode Trampolines)
+        val securityReport = com.v1b3.hrsl.core.security.PreFlightSecurityAssessor.runAssessment(this)
+        Log.i(TAG, "Pre-Flight Security: TEE=${securityReport.teeLevel} (HW=${securityReport.isHardwareTeeBacked}), Safe=${securityReport.isSafeEnvironment}")
+
+        // 3. Verify multi-layer runtime integrity (Frida, TracerPid, ptrace, Signature)
+        val isSecure = com.v1b3.hrsl.core.security.AppIntegrityGuard.isAppSecure(this)
+        Log.i(TAG, "Application integrity verified: $isSecure")
+        if (!isSecure) {
+            Log.e(TAG, "SECURITY VIOLATION: Tampered environment or unauthorized APK modification detected")
+            android.os.Process.killProcess(android.os.Process.myPid())
+            kotlin.system.exitProcess(1)
         }
 
         // 4. Manage volatile plugin storage across application lifecycle

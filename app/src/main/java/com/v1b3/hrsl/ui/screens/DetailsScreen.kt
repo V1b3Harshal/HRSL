@@ -1,20 +1,27 @@
 package com.v1b3.hrsl.ui.screens
 
 import android.util.Log
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.SavedStateHandle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -28,48 +35,214 @@ import com.lagradost.cloudstream3.Episode
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MovieLoadResponse
 import com.lagradost.cloudstream3.TvSeriesLoadResponse
+import com.v1b3.hrsl.core.player.CrossProviderResolver
+import com.v1b3.hrsl.core.player.DiscoveredProvider
 import com.v1b3.hrsl.core.plugins.PluginLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DetailsScreen(
     providerName: String,
     url: String,
+    savedStateHandle: SavedStateHandle? = null,
     onPlay: (provider: String, data: String, title: String, season: Int, episode: Int) -> Unit,
     onBack: () -> Unit
 ) {
-    var loadResponse by remember { mutableStateOf<LoadResponse?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
+    // Current Active Provider & Details URL - persisted across recomposition & back navigation
+    var activeProviderName by rememberSaveable(url) { mutableStateOf(providerName) }
+    var activeUrl by rememberSaveable(url) { mutableStateOf(url) }
+    var selectedSeason by rememberSaveable(url) { mutableStateOf(1) }
+
+    // In-memory cache of LoadResponse per provider for instantaneous server switching
+    val providerDetailsCache = remember { mutableMapOf<String, LoadResponse>() }
+
+    var loadResponse by remember {
+        mutableStateOf(CrossProviderResolver.getCachedLoadResponse(activeProviderName, activeUrl))
+    }
+    var isLoading by remember { mutableStateOf(loadResponse == null) }
+    var isSwitchingServer by remember { mutableStateOf(false) }
     var isBlocked by remember { mutableStateOf(false) }
-    var selectedSeason by remember { mutableIntStateOf(1) }
-    LaunchedEffect(providerName, url) {
-        val p = PluginLoader.getProvider(providerName)
-        if (p == null) {
+
+    // Alternative Providers discovery state (lifted to top level so it survives screen transitions)
+    var isDiscoveringAlternatives by remember { mutableStateOf(false) }
+    var alternativeProviders by remember {
+        mutableStateOf<List<DiscoveredProvider>>(
+            CrossProviderResolver.getCachedDiscovery(loadResponse?.name ?: "") ?: emptyList()
+        )
+    }
+
+    val resolvedOriginProviderItem = remember(providerName, url, providerDetailsCache[providerName], loadResponse) {
+        val originResp = providerDetailsCache[providerName]
+            ?: (if (CrossProviderResolver.isProviderMatch(activeProviderName, providerName)) loadResponse else null)
+        val originEpisodes = if (originResp is TvSeriesLoadResponse) originResp.episodes else emptyList()
+        DiscoveredProvider(
+            providerName = providerName,
+            displayName = CrossProviderResolver.getDisplayName(providerName),
+            brandColor = CrossProviderResolver.getBrandColor(providerName),
+            detailsUrl = url,
+            movieData = null,
+            episodes = originEpisodes,
+            isMovie = originResp is MovieLoadResponse,
+            serverBadge = "ORIGIN SERVER · " + CrossProviderResolver.getServerQualityBadge(providerName),
+            loadResponse = originResp
+        )
+    }
+
+    val allAvailableProviders = remember(resolvedOriginProviderItem, alternativeProviders) {
+        val list = mutableListOf(resolvedOriginProviderItem)
+        alternativeProviders.forEach { alt ->
+            if (!list.any { CrossProviderResolver.isProviderMatch(it.providerName, alt.providerName) }) {
+                list.add(alt)
+            }
+        }
+        list
+    }
+
+    // Observe played provider returned from Media3PlayerSurface
+    LaunchedEffect(savedStateHandle) {
+        savedStateHandle?.getStateFlow<String?>("last_played_provider", null)?.collect { lastPlayed ->
+            if (!lastPlayed.isNullOrBlank()) {
+                val lastSeason = savedStateHandle.get<Int>("last_played_season") ?: 0
+                val lastEpisode = savedStateHandle.get<Int>("last_played_episode") ?: 0
+                savedStateHandle.remove<String>("last_played_provider")
+                savedStateHandle.remove<Int>("last_played_season")
+                savedStateHandle.remove<Int>("last_played_episode")
+
+                if (lastSeason > 0) {
+                    selectedSeason = lastSeason
+                }
+
+                if (!CrossProviderResolver.isProviderMatch(activeProviderName, lastPlayed)) {
+                    val currentTitle = loadResponse?.name ?: ""
+                    val matchedProvider = allAvailableProviders.firstOrNull {
+                        CrossProviderResolver.isProviderMatch(it.providerName, lastPlayed)
+                    } ?: CrossProviderResolver.findDiscoveredProvider(currentTitle, lastPlayed)
+
+                    if (matchedProvider != null) {
+                        activeProviderName = matchedProvider.providerName
+                        activeUrl = matchedProvider.detailsUrl
+                        matchedProvider.loadResponse?.let { lr ->
+                            providerDetailsCache[matchedProvider.providerName] = lr
+                            CrossProviderResolver.cacheLoadResponse(matchedProvider.providerName, matchedProvider.detailsUrl, lr)
+                            loadResponse = lr
+                            isLoading = false
+                            isSwitchingServer = false
+                        }
+                    } else {
+                        activeProviderName = lastPlayed
+                    }
+                }
+            }
+        }
+    }
+
+    // Discover alternative providers in background for this title
+    LaunchedEffect(loadResponse?.name) {
+        val mediaTitle = loadResponse?.name
+        if (!mediaTitle.isNullOrBlank()) {
+            val isMovie = loadResponse is MovieLoadResponse || loadResponse?.type == com.lagradost.cloudstream3.TvType.Movie
+            val cached = CrossProviderResolver.getCachedDiscovery(mediaTitle, isMovie)
+            if (cached != null) {
+                cached.forEach { dp ->
+                    dp.loadResponse?.let { lr ->
+                        providerDetailsCache[dp.providerName] = lr
+                    }
+                }
+                alternativeProviders = cached
+            } else if (alternativeProviders.isEmpty() && !isDiscoveringAlternatives) {
+                isDiscoveringAlternatives = true
+                try {
+                    val results = CrossProviderResolver.discoverAlternativeProviders(
+                        title = mediaTitle,
+                        currentProvider = providerName,
+                        isMovie = isMovie
+                    )
+                    results.forEach { dp ->
+                        dp.loadResponse?.let { lr ->
+                            providerDetailsCache[dp.providerName] = lr
+                        }
+                    }
+                    alternativeProviders = results
+                } catch (e: Throwable) {
+                    Log.e("HRSL-DetailsScreen", "Failed discovering alternatives", e)
+                } finally {
+                    isDiscoveringAlternatives = false
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(activeProviderName, activeUrl) {
+        if (providerDetailsCache.containsKey(activeProviderName)) {
+            val cached = providerDetailsCache[activeProviderName]
+            if (cached != null) {
+                loadResponse = cached
+                isLoading = false
+                isSwitchingServer = false
+                return@LaunchedEffect
+            }
+        }
+
+        val globalCached = CrossProviderResolver.getCachedLoadResponse(activeProviderName, activeUrl)
+        if (globalCached != null) {
+            providerDetailsCache[activeProviderName] = globalCached
+            loadResponse = globalCached
             isLoading = false
+            isSwitchingServer = false
             return@LaunchedEffect
         }
 
-        isLoading = true
+        val p = PluginLoader.getProvider(activeProviderName)
+        if (p == null) {
+            isLoading = false
+            isSwitchingServer = false
+            return@LaunchedEffect
+        }
+
+        if (loadResponse == null) {
+            isLoading = true
+        } else {
+            isSwitchingServer = true
+        }
+
         withContext(Dispatchers.IO) {
             try {
-                val raw = p.load(url)
+                val raw = p.load(activeUrl)
                 val isLegit = raw != null &&
-                        com.v1b3.hrsl.core.filter.ContentFilter.isLegitLoadResponse(raw, providerName) &&
-                        (!providerName.contains("MovieBox", ignoreCase = true) || com.v1b3.hrsl.core.filter.ImdbVerifier.verifyTitle(raw.name))
+                        com.v1b3.hrsl.core.filter.ContentFilter.isLegitLoadResponse(raw, activeProviderName) &&
+                        (activeProviderName != providerName || !activeProviderName.contains("MovieBox", ignoreCase = true) || com.v1b3.hrsl.core.filter.ImdbVerifier.verifyTitle(raw.name))
 
                 if (raw != null && !isLegit) {
-                    loadResponse = null
-                    isBlocked = true
-                    com.v1b3.hrsl.core.filter.ImdbVerifier.reportBlocked(raw.name, "adult_tags_or_unverified", providerName)
-                } else {
+                    if (activeProviderName == providerName) {
+                        loadResponse = null
+                        isBlocked = true
+                    }
+                    com.v1b3.hrsl.core.filter.ImdbVerifier.reportBlocked(raw.name, "adult_tags_or_unverified", activeProviderName)
+                } else if (raw != null) {
+                    providerDetailsCache[activeProviderName] = raw
+                    CrossProviderResolver.cacheLoadResponse(activeProviderName, activeUrl, raw)
                     loadResponse = raw
                     isBlocked = false
+                } else {
+                    Log.w("HRSL-DetailsScreen", "Failed to load from $activeProviderName")
+                    if (activeProviderName != providerName && providerDetailsCache.containsKey(providerName)) {
+                        activeProviderName = providerName
+                        activeUrl = url
+                        loadResponse = providerDetailsCache[providerName]
+                    }
                 }
             } catch (e: Throwable) {
-                Log.e("HRSL-DetailsScreen", "Error loading details for $url", e)
+                Log.e("HRSL-DetailsScreen", "Error loading details for $activeUrl", e)
+                if (activeProviderName != providerName && providerDetailsCache.containsKey(providerName)) {
+                    activeProviderName = providerName
+                    activeUrl = url
+                    loadResponse = providerDetailsCache[providerName]
+                }
             }
             isLoading = false
+            isSwitchingServer = false
         }
     }
 
@@ -114,20 +287,28 @@ fun DetailsScreen(
         } else {
             val resp = loadResponse!!
             val rawEpisodes = if (resp is TvSeriesLoadResponse) resp.episodes else emptyList()
-            val rawSeasons = remember(rawEpisodes) {
-                rawEpisodes.mapNotNull { it.season }.distinct().sorted()
+            val rawSeasons = remember(resp, rawEpisodes) {
+                rawEpisodes.mapNotNull { it.season }.filter { it > 0 }.distinct().sorted()
             }
 
             // Accurate Movie vs TV classification (CNCVerse wraps movies in TvSeriesLoadResponse with 1 episode)
             val isMovie = resp.type == com.lagradost.cloudstream3.TvType.Movie
+                    || resp.type == com.lagradost.cloudstream3.TvType.AnimeMovie
                     || resp is MovieLoadResponse
-                    || (rawEpisodes.size <= 1 && rawSeasons.size <= 1)
+                    || (resp.type != com.lagradost.cloudstream3.TvType.TvSeries && resp.type != com.lagradost.cloudstream3.TvType.Anime && rawEpisodes.size <= 1 && rawSeasons.size <= 1)
             val isTv = !isMovie
+
+            // Auto-adjust selectedSeason when seasons list updates
+            LaunchedEffect(resp, rawSeasons) {
+                if (rawSeasons.isNotEmpty() && !rawSeasons.contains(selectedSeason)) {
+                    selectedSeason = rawSeasons.first()
+                }
+            }
 
             val episodes = if (isTv) rawEpisodes else emptyList()
             val seasons = if (isTv) rawSeasons else emptyList()
-            val filteredEpisodes = remember(episodes, selectedSeason) {
-                if (seasons.isEmpty()) episodes else episodes.filter { it.season == selectedSeason }
+            val filteredEpisodes = remember(episodes, selectedSeason, seasons) {
+                if (seasons.size <= 1) episodes else episodes.filter { (it.season ?: 1) == selectedSeason }
             }
 
             LazyColumn(
@@ -219,6 +400,117 @@ fun DetailsScreen(
 
                         Spacer(modifier = Modifier.height(16.dp))
 
+                        // Streaming Servers Row
+                        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "STREAMING SERVERS",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.8.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (alternativeProviders.isNotEmpty()) {
+                                        Surface(
+                                            color = Color(0xFF1B5E20).copy(alpha = 0.35f),
+                                            shape = RoundedCornerShape(4.dp),
+                                            border = BorderStroke(0.5.dp, Color(0xFF00E676).copy(alpha = 0.6f))
+                                        ) {
+                                            Text(
+                                                text = "${allAvailableProviders.size} READY",
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF00E676),
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (isDiscoveringAlternatives) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(12.dp),
+                                            strokeWidth = 1.6.dp,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = "Checking other servers...",
+                                            fontSize = 11.sp,
+                                            color = Color.LightGray
+                                        )
+                                    }
+                                }
+                            }
+
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                items(allAvailableProviders) { pItem ->
+                                    val isSelected = CrossProviderResolver.isProviderMatch(pItem.providerName, activeProviderName)
+                                    val isOrigin = CrossProviderResolver.isProviderMatch(pItem.providerName, providerName)
+
+                                    Surface(
+                                        onClick = {
+                                            if (!CrossProviderResolver.isProviderMatch(activeProviderName, pItem.providerName)) {
+                                                activeProviderName = pItem.providerName
+                                                activeUrl = pItem.detailsUrl
+                                                pItem.loadResponse?.let { lr ->
+                                                    providerDetailsCache[pItem.providerName] = lr
+                                                    loadResponse = lr
+                                                }
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = if (isSelected) pItem.brandColor.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                        border = BorderStroke(
+                                            width = if (isSelected) 1.5.dp else 0.5.dp,
+                                            color = if (isSelected) pItem.brandColor else Color.White.copy(alpha = 0.12f)
+                                        )
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(pItem.brandColor)
+                                            )
+                                            Text(
+                                                text = if (isOrigin) "${pItem.displayName} (Origin)" else pItem.displayName,
+                                                fontSize = 12.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSelected) Color.White else Color.LightGray
+                                            )
+                                            if (isSelected) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    tint = pItem.brandColor,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         // Primary Play Button
                         Button(
                             onClick = {
@@ -228,36 +520,60 @@ fun DetailsScreen(
                                         is TvSeriesLoadResponse -> resp.episodes.firstOrNull()?.data ?: resp.url
                                         else -> resp.url
                                     }
-                                    onPlay(providerName, movieData, resp.name, 0, 0)
+                                    onPlay(activeProviderName, movieData, resp.name, 0, 0)
                                 } else if (episodes.isNotEmpty()) {
                                     val firstEp = episodes.first()
                                     onPlay(
-                                        providerName,
+                                        activeProviderName,
                                         firstEp.data,
-                                        "${resp.name} - ${firstEp.name ?: "Ep 1"}",
-                                        firstEp.season ?: 1,
+                                        "${resp.name} - ${firstEp.name ?: "Ep ${firstEp.episode ?: 1}"}",
+                                        firstEp.season ?: selectedSeason,
                                         firstEp.episode ?: 1
                                     )
                                 }
                             },
+                            enabled = !isSwitchingServer && (isMovie || episodes.isNotEmpty()),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(50.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.PlayArrow,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (isMovie) "Play Movie" else "Play First Episode",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White
-                            )
+                            if (isSwitchingServer) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color.White
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Connecting to ${CrossProviderResolver.getDisplayName(activeProviderName)}...",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (isMovie) "Play Movie" else "Play First Episode",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White
+                                )
+                                if (!activeProviderName.equals(providerName, ignoreCase = true)) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "(${CrossProviderResolver.getDisplayName(activeProviderName)})",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        color = Color.White.copy(alpha = 0.85f)
+                                    )
+                                }
+                            }
                         }
 
                         if (!resp.plot.isNullOrBlank()) {
@@ -318,39 +634,87 @@ fun DetailsScreen(
                 }
 
                 // Season Selector & Episode List
-                if (isTv && episodes.isNotEmpty()) {
-                    if (seasons.size > 1) {
+                if (isTv) {
+                    if (isSwitchingServer) {
                         item {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 20.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 36.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                items(seasons) { seasonNum ->
-                                    FilterChip(
-                                        selected = seasonNum == selectedSeason,
-                                        onClick = { selectedSeason = seasonNum },
-                                        label = { Text(text = "Season $seasonNum") },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                            selectedLabelColor = Color.White,
-                                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                        ),
-                                        border = null
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "Loading ${CrossProviderResolver.getDisplayName(activeProviderName)} episodes...",
+                                        color = Color.LightGray,
+                                        fontSize = 13.sp
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.height(16.dp))
                         }
-                    }
-
-                    items(filteredEpisodes) { ep ->
-                        PluginEpisodeRow(
-                            episode = ep,
-                            onClick = {
-                                onPlay(providerName, ep.data, "${resp.name} - ${ep.name ?: "Ep ${ep.episode}"}", ep.season ?: 1, ep.episode ?: 1)
+                    } else if (episodes.isNotEmpty()) {
+                        if (seasons.size > 1) {
+                            item {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 20.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(seasons) { seasonNum ->
+                                        FilterChip(
+                                            selected = seasonNum == selectedSeason,
+                                            onClick = { selectedSeason = seasonNum },
+                                            label = { Text(text = "Season $seasonNum") },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                                selectedLabelColor = Color.White,
+                                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                            ),
+                                            border = null
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(16.dp))
                             }
-                        )
+                        }
+
+                        items(filteredEpisodes) { ep ->
+                            PluginEpisodeRow(
+                                episode = ep,
+                                onClick = {
+                                    onPlay(
+                                        activeProviderName,
+                                        ep.data,
+                                        "${resp.name} - ${ep.name ?: "Ep ${ep.episode}"}",
+                                        ep.season ?: selectedSeason,
+                                        ep.episode ?: 1
+                                    )
+                                }
+                            )
+                        }
+                    } else {
+                        item {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "No episodes listed on ${CrossProviderResolver.getDisplayName(activeProviderName)}",
+                                    color = Color.Gray,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -429,7 +793,7 @@ fun ActorCard(actorData: com.lagradost.cloudstream3.ActorData) {
         Box(
             modifier = Modifier
                 .size(70.dp)
-                .clip(androidx.compose.foundation.shape.CircleShape)
+                .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
             AsyncImage(

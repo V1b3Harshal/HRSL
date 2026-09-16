@@ -55,6 +55,8 @@ object ContentFilter {
 
     private val BLOCKED_SECTIONS = Regex("(?i)\\b(18\\+|adult|erotica?|hot\\s*movies|hot\\s*web|hot\\s*romance|erotic\\s*romance|uncensored)\\b")
 
+    fun isAdultOrBlockedTitle(title: String): Boolean = ADULT_PATTERN.containsMatchIn(title)
+
     /**
      * Checks if an item is a legitimate film or TV show.
      * CNCVerse providers (Netflix, Prime, Hotstar, Disney, Marvel) are already 100% verified and pass immediately.
@@ -116,6 +118,107 @@ object ContentFilter {
     }
 
     /**
+     * High-value, rich categories for MovieBox to avoid querying 39 redundant categories.
+     * Prevents network exhaustion and strips out empty/duplicative country dub categories.
+     */
+    private val MOVIEBOX_CURATED_CATEGORIES = listOf(
+        "Trending",
+        "Bollywood",
+        "South Indian",
+        "Hollywood",
+        "Top Series This Week",
+        "Indian (Movies)",
+        "Action (Movies)",
+        "Korean Drama",
+        "Comedy (Movies)",
+        "Indian (Series)",
+        "Romance (Movies)",
+        "Anime",
+        "USA (Movies)",
+        "Crime (Series)"
+    )
+
+    /**
+     * Curates category pages before fetching to prevent querying 39 redundant categories.
+     * Reduces network load, prevents timeouts, and focuses on high-value rails.
+     */
+    fun curateCategories(pages: List<com.lagradost.cloudstream3.MainPageData>, providerName: String): List<com.lagradost.cloudstream3.MainPageData> {
+        if (!providerName.contains("MovieBox", ignoreCase = true) || pages.size <= 10) {
+            return pages
+        }
+
+        val curated = mutableListOf<com.lagradost.cloudstream3.MainPageData>()
+        for (targetName in MOVIEBOX_CURATED_CATEGORIES) {
+            val match = pages.firstOrNull { it.name.equals(targetName, ignoreCase = true) }
+            if (match != null && !curated.any { it.name.equals(match.name, ignoreCase = true) }) {
+                curated.add(match)
+            }
+        }
+        return if (curated.isNotEmpty()) curated else pages.take(8)
+    }
+
+    /**
+     * Formats raw scraper section strings into clean, user-friendly OTT rail titles.
+     */
+    fun formatSectionTitle(rawName: String): String {
+        val trimmed = rawName.trim()
+        return when {
+            trimmed.equals("Indian (Movies)", ignoreCase = true) -> "Indian Movies"
+            trimmed.equals("Indian (Series)", ignoreCase = true) -> "Indian Series"
+            trimmed.equals("Action (Movies)", ignoreCase = true) -> "Action Movies"
+            trimmed.equals("Comedy (Movies)", ignoreCase = true) -> "Comedy Movies"
+            trimmed.equals("Romance (Movies)", ignoreCase = true) -> "Romance Movies"
+            trimmed.equals("USA (Movies)", ignoreCase = true) -> "Hollywood (Hindi Dub)"
+            trimmed.equals("USA (Series)", ignoreCase = true) -> "Hollywood Series"
+            trimmed.equals("Crime (Series)", ignoreCase = true) -> "Crime & Thriller Series"
+            trimmed.equals("Comedy (Series)", ignoreCase = true) -> "Comedy Series"
+            trimmed.equals("Romance (Series)", ignoreCase = true) -> "Romantic Series"
+            trimmed.equals("South Korean (Movies)", ignoreCase = true) -> "Korean Movies"
+            trimmed.equals("South Korean (Series)", ignoreCase = true) -> "Korean Drama"
+            trimmed.equals("Japan (Movies)", ignoreCase = true) -> "Japanese Cinema"
+            trimmed.equals("banner", ignoreCase = true) -> "Featured Hits"
+            else -> trimmed
+        }
+    }
+
+    /**
+     * Deduplicates items across sections and enforces minimum items per section.
+     * Prevents repetitive titles appearing in multiple rails, and removes thin 1-2 item rails.
+     */
+    fun deduplicateAndPruneSections(
+        sections: List<HomePageList>,
+        providerName: String,
+        minItemsPerSection: Int = 4
+    ): List<HomePageList> {
+        val seenTitles = mutableSetOf<String>()
+        val seenSectionNames = mutableSetOf<String>()
+        val result = mutableListOf<HomePageList>()
+
+        for (sec in sections) {
+            val cleanSecName = formatSectionTitle(sec.name)
+            if (cleanSecName.isBlank()) continue
+            if (!seenSectionNames.add(cleanSecName.lowercase())) continue
+
+            val uniqueItems = mutableListOf<SearchResponse>()
+            for (item in sec.list) {
+                val normalized = ImdbVerifier.cleanTitleForCheck(item.name).lowercase()
+                val checkKey = if (normalized.isNotBlank()) normalized else item.name.trim().lowercase()
+
+                if (seenTitles.add(checkKey)) {
+                    uniqueItems.add(item)
+                }
+            }
+
+            // Strictly require at least minItemsPerSection items so rails are full and polished
+            if (uniqueItems.size >= minItemsPerSection) {
+                result.add(HomePageList(cleanSecName, uniqueItems, sec.isHorizontalImages))
+            }
+        }
+
+        return result
+    }
+
+    /**
      * Strips adult/noise tags from the tags chip rail on Details screen.
      */
     fun filterTags(tags: List<String>?, providerName: String): List<String> {
@@ -160,6 +263,8 @@ object ContentFilter {
                 providerName.contains("Disney", ignoreCase = true) ||
                 providerName.contains("Marvel", ignoreCase = true) ||
                 providerName.contains("Star Wars", ignoreCase = true) ||
-                providerName.contains("Pixar", ignoreCase = true)
+                providerName.contains("Pixar", ignoreCase = true) ||
+                providerName.contains("4K HDHUB", ignoreCase = true) ||
+                providerName.contains("FourKHDHub", ignoreCase = true)
     }
 }

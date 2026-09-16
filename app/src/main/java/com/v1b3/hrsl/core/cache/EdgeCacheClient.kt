@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
+import com.v1b3.hrsl.core.security.EdgeSecurityConfig
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -21,10 +22,7 @@ object EdgeCacheClient {
     private const val TAG = "EdgeCacheClient"
     private const val EDGE_BASE = "https://hrsl-edge-api.hraj1137.workers.dev"
 
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
-        .build()
+    private val httpClient = EdgeSecurityConfig.createPinnedClient(5, 10)
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -57,7 +55,7 @@ object EdgeCacheClient {
 
             val resp = httpClient.newCall(req).execute()
             if (resp.isSuccessful) {
-                val bodyStr = resp.body?.string() ?: return@withContext null
+                val bodyStr = resp.body.string()
                 val root = json.parseToJsonElement(bodyStr).jsonObject
                 val data = root["data"]?.jsonArray ?: return@withContext null
 
@@ -134,7 +132,7 @@ object EdgeCacheClient {
 
             val resp = httpClient.newCall(req).execute()
             if (resp.isSuccessful) {
-                Log.i(TAG, "Seeded stream to Cloudflare KV: HTTP ${resp.code}")
+                Log.i(TAG, "Seeded stream to Cloudflare D1: HTTP ${resp.code}")
             } else {
                 Log.w(TAG, "Edge seed rejected: HTTP ${resp.code}")
             }

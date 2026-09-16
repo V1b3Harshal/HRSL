@@ -1,7 +1,10 @@
 package com.v1b3.hrsl.core.filter
 
+import android.content.Context
+import android.content.SharedPreferences
 import android.net.Uri
 import android.util.Log
+import com.v1b3.hrsl.core.security.EdgeSecurityConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -16,14 +19,63 @@ import java.util.concurrent.TimeUnit
 object ImdbVerifier {
     private const val TAG = "HRSL-ImdbVerifier"
     private const val WORKER_BASE = "https://hrsl-edge-api.hraj1137.workers.dev/api/v1/imdb"
+    private const val PREFS_NAME = "hrsl_verified_titles_cache_v1"
+    private const val CACHE_TTL_MS = 30L * 24 * 60 * 60 * 1000L // 30-day cache resilience
 
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(4, TimeUnit.SECONDS)
-        .readTimeout(6, TimeUnit.SECONDS)
-        .build()
+    private val httpClient = EdgeSecurityConfig.createPinnedClient(5, 12)
 
-    // 0ms in-memory cache to prevent repeated network round-trips
+    // 0ms in-memory cache backed by persistent local storage
     private val memoryCache = ConcurrentHashMap<String, Boolean>()
+    private var prefs: SharedPreferences? = null
+
+    fun init(context: Context) {
+        try {
+            val p = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs = p
+            val all = p.all
+            val now = System.currentTimeMillis()
+            val editor = p.edit()
+            var prunedCount = 0
+
+            for ((k, v) in all) {
+                when (v) {
+                    is Boolean -> {
+                        // Legacy boolean cache entry: migrate to timestamped format
+                        memoryCache[k] = v
+                        editor.putString(k, "$v:$now")
+                    }
+                    is String -> {
+                        val parts = v.split(":")
+                        if (parts.size == 2) {
+                            val isLegit = parts[0].toBoolean()
+                            val ts = parts[1].toLongOrNull() ?: 0L
+                            if (now - ts < CACHE_TTL_MS) {
+                                memoryCache[k] = isLegit
+                            } else {
+                                editor.remove(k)
+                                prunedCount++
+                            }
+                        }
+                    }
+                }
+            }
+            if (prunedCount > 0) {
+                editor.apply()
+                Log.i(TAG, "Pruned $prunedCount expired entries (>30 days) from local verification cache")
+            }
+            Log.i(TAG, "Initialized persistent IMDb verification cache: ${memoryCache.size} active titles pre-loaded")
+        } catch (e: Throwable) {
+            Log.w(TAG, "Failed to load persistent verification cache: ${e.message}")
+        }
+    }
+
+    private fun persistVerdict(key: String, isLegit: Boolean) {
+        memoryCache[key] = isLegit
+        try {
+            val now = System.currentTimeMillis()
+            prefs?.edit()?.putString(key, "$isLegit:$now")?.apply()
+        } catch (_: Throwable) {}
+    }
 
     /**
      * Verifies if a title exists on IMDb (with includeAdult: false).
@@ -45,13 +97,16 @@ object ImdbVerifier {
 
             val resp = httpClient.newCall(req).execute()
             if (resp.isSuccessful) {
-                val json = JSONObject(resp.body?.string() ?: "")
+                val body = resp.body.string()
+                val json = JSONObject(body)
                 val isLegit = json.optBoolean("legit", false)
-                memoryCache[key] = isLegit
+                persistVerdict(key, isLegit)
                 return@withContext isLegit
             }
         } catch (e: Throwable) {
             Log.w(TAG, "Worker verification error for \"$title\": ${e.message}")
+            // Resilient fallback: If offline or DNS blocked, do not falsely restrict content or report falsely
+            return@withContext !ContentFilter.isAdultOrBlockedTitle(clean)
         }
 
         // Strict verification: Reject unverified scraper content
@@ -59,7 +114,7 @@ object ImdbVerifier {
     }
 
     /**
-     * Batch verifies multiple titles in a single HTTP request to Cloudflare Worker.
+     * Batch verifies multiple titles in chunks of 25 to prevent GraphQL/Cloudflare subrequest limits.
      * Returns a set of verified legitimate title strings.
      */
     suspend fun batchVerify(titles: List<String>): Set<String> = withContext(Dispatchers.IO) {
@@ -80,40 +135,41 @@ object ImdbVerifier {
 
         if (needed.isEmpty()) return@withContext result
 
-        try {
-            val jsonBody = JSONObject().apply {
-                val arr = JSONArray()
-                needed.map { cleanTitleForCheck(it) }.distinct().forEach { arr.put(it) }
-                put("titles", arr)
-            }.toString()
+        // Process in manageable chunks of 25 to stay well below Cloudflare limits
+        val chunks = needed.chunked(25)
+        for (chunk in chunks) {
+            try {
+                val jsonBody = JSONObject().apply {
+                    val arr = JSONArray()
+                    chunk.map { cleanTitleForCheck(it) }.distinct().forEach { arr.put(it) }
+                    put("titles", arr)
+                }.toString()
 
-            val req = Request.Builder()
-                .url("$WORKER_BASE/batch-verify")
-                .post(jsonBody.toRequestBody("application/json".toMediaType()))
-                .build()
+                val req = Request.Builder()
+                    .url("$WORKER_BASE/batch-verify")
+                    .post(jsonBody.toRequestBody("application/json".toMediaType()))
+                    .build()
 
-            val resp = httpClient.newCall(req).execute()
-            if (resp.isSuccessful) {
-                val root = JSONObject(resp.body?.string() ?: "")
-                val verifiedMap = root.optJSONObject("verified")
-                if (verifiedMap != null) {
-                    for (origTitle in needed) {
-                        val clean = cleanTitleForCheck(origTitle)
-                        val itemObj = verifiedMap.optJSONObject(clean)
-                        val isLegit = itemObj?.optBoolean("legit", false) ?: false
-                        memoryCache[clean.lowercase()] = isLegit
-                        if (isLegit) {
-                            result.add(origTitle)
-                        } else {
-                            // Automatically feed unverified crap into Worker's learning blocklist
-                            reportBlocked(clean, "unverified_batch_drop")
+                val resp = httpClient.newCall(req).execute()
+                if (resp.isSuccessful) {
+                    val body = resp.body.string()
+                    val root = JSONObject(body)
+                    val verifiedMap = root.optJSONObject("verified")
+                    if (verifiedMap != null) {
+                        for (origTitle in chunk) {
+                            val clean = cleanTitleForCheck(origTitle)
+                            val itemObj = verifiedMap.optJSONObject(clean)
+                            val isLegit = itemObj?.optBoolean("legit", false) ?: false
+                            persistVerdict(clean.lowercase(), isLegit)
+                            if (isLegit) {
+                                result.add(origTitle)
+                            }
                         }
                     }
                 }
+            } catch (e: Throwable) {
+                Log.w(TAG, "Batch verify chunk error: ${e.message}")
             }
-        } catch (e: Throwable) {
-            Log.w(TAG, "Batch verify error: ${e.message}")
-            // Strict drop: Do NOT add unverified items
         }
 
         result
@@ -125,7 +181,7 @@ object ImdbVerifier {
     suspend fun reportBlocked(title: String, reason: String = "client_filtered", provider: String = "MovieBox") = withContext(Dispatchers.IO) {
         try {
             val clean = cleanTitleForCheck(title)
-            memoryCache[clean.lowercase()] = false
+            persistVerdict(clean.lowercase(), false)
 
             val jsonBody = JSONObject().apply {
                 put("title", clean)

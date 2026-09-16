@@ -27,10 +27,10 @@ import com.v1b3.hrsl.core.cache.EdgeCacheClient
 import com.v1b3.hrsl.core.model.StreamItem
 import com.v1b3.hrsl.core.plugins.PluginLoader
 import com.v1b3.hrsl.ui.navigation.Screen
+import androidx.lifecycle.lifecycleScope
 import com.v1b3.hrsl.ui.player.Media3PlayerSurface
-import com.v1b3.hrsl.ui.screens.DetailsScreen
-import com.v1b3.hrsl.ui.screens.HomeScreen
-import com.v1b3.hrsl.ui.screens.SearchScreen
+import com.v1b3.hrsl.core.security.AuthManager
+import com.v1b3.hrsl.ui.screens.*
 import com.v1b3.hrsl.ui.theme.HRSLTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -49,20 +49,62 @@ class MainActivity : AppCompatActivity() {
         setContext(this)
         com.lagradost.cloudstream3.CommonActivity.setActivity(this)
 
-        // Load encrypted plugins in-memory via native Rust core
-        PluginLoader.loadAll(this)
+        // Enforce runtime security integrity inside MainActivity
+        if (!com.v1b3.hrsl.core.security.AppIntegrityGuard.isAppSecure(this)) {
+            Log.e(TAG, "SECURITY VIOLATION: Tampered environment detected in MainActivity")
+            android.os.Process.killProcess(android.os.Process.myPid())
+            kotlin.system.exitProcess(1)
+        }
+
+        // Initialize Edge Authentication Manager
+        AuthManager.init(this)
 
         setContent {
             HRSLTheme {
-                val navController = rememberNavController()
+                val authState by AuthManager.authState.collectAsState()
 
-                NavHost(
-                    navController = navController,
-                    startDestination = Screen.Home.route,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
-                ) {
+                when (val state = authState) {
+                    is AuthManager.AuthState.Loading -> {
+                        AuthLoadingScreen()
+                    }
+                    is AuthManager.AuthState.Unauthenticated -> {
+                        ActivationScreen(
+                            onActivated = {
+                                lifecycleScope.launch(Dispatchers.IO) {
+                                    PluginLoader.loadAll(this@MainActivity)
+                                }
+                            }
+                        )
+                    }
+                    is AuthManager.AuthState.Banned -> {
+                        BannedScreen(reason = state.reason)
+                    }
+                    is AuthManager.AuthState.Error -> {
+                        AuthErrorScreen(
+                            message = state.message,
+                            onRetry = {
+                                lifecycleScope.launch {
+                                    AuthManager.checkAuth(this@MainActivity)
+                                }
+                            }
+                        )
+                    }
+                    is AuthManager.AuthState.Authenticated -> {
+                        LaunchedEffect(Unit) {
+                            withContext(Dispatchers.IO) {
+                                PluginLoader.loadAll(this@MainActivity)
+                            }
+                        }
+
+                        val navController = rememberNavController()
+
+                        NavHost(
+                            navController = navController,
+                            startDestination = Screen.Home.route,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.background)
+                        ) {
                     composable(Screen.Home.route) {
                         HomeScreen(
                             onNavigateToDetails = { provider, url ->
@@ -104,6 +146,7 @@ class MainActivity : AppCompatActivity() {
                         DetailsScreen(
                             providerName = provider,
                             url = url,
+                            savedStateHandle = backStackEntry.savedStateHandle,
                             onPlay = { p, data, title, season, episode ->
                                 val encTitle = Uri.encode(title)
                                 val encData = Uri.encode(data)
@@ -131,11 +174,22 @@ class MainActivity : AppCompatActivity() {
                         val season = backStackEntry.arguments?.getInt("season") ?: 0
                         val episode = backStackEntry.arguments?.getInt("episode") ?: 0
 
+                        var lastPlayedProvider by remember { mutableStateOf(providerName) }
+                        var lastPlayedSeason by remember { mutableIntStateOf(season) }
+                        var lastPlayedEpisode by remember { mutableIntStateOf(episode) }
+
                         DisposableEffect(Unit) {
                             val origOrientation = requestedOrientation
                             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                             onDispose {
                                 requestedOrientation = origOrientation
+                                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                                navController.previousBackStackEntry?.savedStateHandle?.let { handle ->
+                                    handle["last_played_provider"] = lastPlayedProvider
+                                    if (lastPlayedSeason > 0) handle["last_played_season"] = lastPlayedSeason
+                                    if (lastPlayedEpisode > 0) handle["last_played_episode"] = lastPlayedEpisode
+                                }
                             }
                         }
                         var streamList by remember { mutableStateOf<List<StreamItem>>(emptyList()) }
@@ -153,7 +207,25 @@ class MainActivity : AppCompatActivity() {
                                         return@withContext
                                     }
 
-                                    // 2. Cache Miss: Execute verified native provider extraction
+                                    // 2. Dynamic Edge Recipe (Encrypted edge recipe executed on client residential IP)
+                                    val recipeStream = com.v1b3.hrsl.core.pipeline.RecipeExecutor.resolveViaRecipe(providerName, data, season, episode)
+                                    if (recipeStream != null) {
+                                        streamList = listOf(recipeStream)
+                                        isLoading = false
+                                        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                                            EdgeCacheClient.seedToEdge(
+                                                provider = providerName,
+                                                id = data,
+                                                season = season,
+                                                episode = episode,
+                                                streamUrl = recipeStream.url,
+                                                headers = recipeStream.headers
+                                            )
+                                        }
+                                        return@withContext
+                                    }
+
+                                    // 3. Fallback: Execute verified in-memory provider extraction
                                     PluginLoader.ensureDecrypted(this@MainActivity)
                                     val provider = PluginLoader.getProvider(providerName)
                                     if (provider != null) {
@@ -171,17 +243,30 @@ class MainActivity : AppCompatActivity() {
                                             data
                                         }
 
+                                        Log.i(TAG, "Resolving stream via provider: $providerName with data: $sanitizedData")
+                                        val prioritizeStreams: (List<StreamItem>) -> List<StreamItem> = { list ->
+                                            com.v1b3.hrsl.core.player.CrossProviderResolver.prioritizeStreamList(list)
+                                        }
+
                                         provider.loadLinks(
                                             data = sanitizedData,
                                             isCasting = false,
                                             subtitleCallback = {}
                                         ) { link ->
                                             if (link.url.isNotBlank()) {
-                                                Log.i(TAG, "DEBUG LINK: url=${link.url} referer=${link.referer} headers=${link.headers}")
+                                                val isGoogle = link.url.contains("googleusercontent", ignoreCase = true) ||
+                                                               link.url.contains("drive.google.com", ignoreCase = true)
                                                 val mergedHeaders = link.headers.toMutableMap()
-                                                if (link.referer.isNotBlank()) {
+                                                if (!isGoogle && link.referer.isNotBlank()) {
                                                     mergedHeaders["Referer"] = link.referer
                                                     mergedHeaders["referer"] = link.referer
+                                                }
+                                                if (isGoogle) {
+                                                    mergedHeaders.remove("Referer")
+                                                    mergedHeaders.remove("referer")
+                                                    mergedHeaders.remove("Cookie")
+                                                    mergedHeaders.remove("cookie")
+                                                    mergedHeaders["Accept-Encoding"] = "identity"
                                                 }
                                                 if (!mergedHeaders.containsKey("User-Agent") && !mergedHeaders.containsKey("user-agent")) {
                                                     mergedHeaders["User-Agent"] = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
@@ -191,30 +276,56 @@ class MainActivity : AppCompatActivity() {
                                                     url = link.url,
                                                     quality = link.quality.toString(),
                                                     format = link.type.name,
-                                                    headers = mergedHeaders
+                                                    headers = mergedHeaders,
+                                                    provider = providerName
                                                 )
                                                 if (resolved.none { it.url == stream.url }) {
                                                     resolved.add(stream)
-                                                    streamList = resolved.toList()
-                                                    isLoading = false
-                                                }
-
-                                                // 3. Seed only the primary (first) link to Cloudflare KV Edge Cache
-                                                if (!seeded) {
-                                                    seeded = true
-                                                    kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-                                                        EdgeCacheClient.seedToEdge(
-                                                            provider = providerName,
-                                                            id = data,
-                                                            season = season,
-                                                            episode = episode,
-                                                            streamUrl = link.url,
-                                                            headers = mergedHeaders
-                                                        )
+                                                    // Instant Start: the millisecond the first reliable CDN stream resolves, start playback immediately
+                                                    val isReliableCdn = stream.url.contains("cloudflarestorage.com", ignoreCase = true) ||
+                                                                        stream.url.contains("workers.dev", ignoreCase = true) ||
+                                                                        stream.url.contains(".m3u8", ignoreCase = true) ||
+                                                                        stream.url.contains("hakunaymatata.com", ignoreCase = true) ||
+                                                                        stream.url.contains(".mpd", ignoreCase = true) ||
+                                                                        stream.url.contains("fast", ignoreCase = true) ||
+                                                                        stream.url.contains("fsl", ignoreCase = true) ||
+                                                                        stream.url.contains("hubcloud", ignoreCase = true) ||
+                                                                        stream.url.contains("googleusercontent", ignoreCase = true)
+                                                    val q = stream.quality?.filter { it.isDigit() }?.toIntOrNull()
+                                                        ?: Regex("(\\d{3,4})p?").find(stream.name ?: "")?.groupValues?.get(1)?.toIntOrNull()
+                                                        ?: 0
+                                                    val is4k = (stream.name ?: "").contains("4k", ignoreCase = true) || q > 1080
+                                                    val isStandardPlayable = !is4k || resolved.size >= 3
+                                                    if (isLoading && isReliableCdn && isStandardPlayable) {
+                                                        val sorted = prioritizeStreams(resolved)
+                                                        streamList = sorted
+                                                        isLoading = false
                                                     }
                                                 }
                                             }
                                         }
+                                        Log.i(TAG, "Finished provider.loadLinks for $providerName. Total links resolved: ${resolved.size}")
+                                        if (resolved.isNotEmpty()) {
+                                            val sorted = prioritizeStreams(resolved)
+                                            streamList = sorted
+                                            isLoading = false
+                                            val primary = sorted.first()
+                                            if (!seeded) {
+                                                seeded = true
+                                                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                                                    EdgeCacheClient.seedToEdge(
+                                                        provider = providerName,
+                                                        id = data,
+                                                        season = season,
+                                                        episode = episode,
+                                                        streamUrl = primary.url,
+                                                        headers = primary.headers
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        Log.e(TAG, "Provider '$providerName' not found!")
                                     }
                                 } catch (e: Throwable) {
                                     Log.e(TAG, "Failed to resolve stream for $data", e)
@@ -250,12 +361,28 @@ class MainActivity : AppCompatActivity() {
                                 title = title,
                                 season = season,
                                 episode = episode,
-                                onBack = { navController.popBackStack() }
+                                currentProvider = providerName,
+                                onProviderChanged = { newProvider ->
+                                    lastPlayedProvider = newProvider
+                                },
+                                onBack = { playedProvider, playedSeason, playedEpisode ->
+                                    lastPlayedProvider = playedProvider
+                                    lastPlayedSeason = playedSeason
+                                    lastPlayedEpisode = playedEpisode
+                                    navController.previousBackStackEntry?.savedStateHandle?.let { handle ->
+                                        handle["last_played_provider"] = playedProvider
+                                        if (playedSeason > 0) handle["last_played_season"] = playedSeason
+                                        if (playedEpisode > 0) handle["last_played_episode"] = playedEpisode
+                                    }
+                                    navController.popBackStack()
+                                }
                             )
                         }
+                    }
                     }
                 }
             }
         }
     }
+}
 }
