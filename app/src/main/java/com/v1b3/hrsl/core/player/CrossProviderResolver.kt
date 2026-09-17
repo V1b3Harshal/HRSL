@@ -521,7 +521,6 @@ object CrossProviderResolver {
                     item.url.contains("fsl", ignoreCase = true) -> 78
                     item.url.contains("hubcloud", ignoreCase = true) -> 75
                     item.url.contains("workers.dev", ignoreCase = true) -> 70
-                    item.url.contains("googleusercontent", ignoreCase = true) -> 45
                     item.url.contains("pixeldrain", ignoreCase = true) -> 20
                     else -> 50
                 }

@@ -108,9 +108,7 @@ enum class AspectRatioMode(val label: String, val mode: Int) {
 }
 
 fun isNonRangeHost(url: String): Boolean {
-    return url.contains("pixeldrain", ignoreCase = true) ||
-           url.contains("googleusercontent", ignoreCase = true) ||
-           url.contains("drive.google.com", ignoreCase = true)
+    return url.contains("pixeldrain", ignoreCase = true)
 }
 
 @OptIn(UnstableApi::class)
@@ -1364,7 +1362,7 @@ fun Media3PlayerSurface(
                                         } else if (s.url.contains("cloudfront", ignoreCase = true)) {
                                             append(" · CloudFront")
                                         } else if (s.url.contains("googleusercontent", ignoreCase = true)) {
-                                            append(" · Google CDN (Direct · No Seek)")
+                                            append(" · Google CDN")
                                         } else if (s.url.contains("pixeldrain", ignoreCase = true)) {
                                             append(" · PixelDrain")
                                         } else if (s.url.contains("hubcloud", ignoreCase = true)) {
