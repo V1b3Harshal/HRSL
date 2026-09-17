@@ -88,28 +88,23 @@ object CrossProviderResolver {
         discoveryCache[clean] = list
         list.forEach { dp ->
             dp.loadResponse?.let { lr ->
-                detailsCache[dp.providerName.lowercase()] = lr
                 if (dp.detailsUrl.isNotBlank()) {
-                    detailsCache["${dp.providerName.lowercase()}:${dp.detailsUrl}"] = lr
+                    detailsCache["${dp.providerName.lowercase().trim()}:${dp.detailsUrl}"] = lr
                 }
             }
         }
     }
 
     fun getCachedLoadResponse(providerName: String, url: String = ""): LoadResponse? {
+        if (url.isBlank()) return null
         val p = providerName.lowercase().trim()
-        if (url.isNotBlank()) {
-            detailsCache["$p:$url"]?.let { return it }
-        }
-        return detailsCache[p]
+        return detailsCache["$p:$url"]
     }
 
     fun cacheLoadResponse(providerName: String, url: String = "", response: LoadResponse) {
+        if (url.isBlank()) return
         val p = providerName.lowercase().trim()
-        detailsCache[p] = response
-        if (url.isNotBlank()) {
-            detailsCache["$p:$url"] = response
-        }
+        detailsCache["$p:$url"] = response
     }
 
     fun isProviderMatch(nameA: String?, nameB: String?): Boolean {

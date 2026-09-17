@@ -292,7 +292,7 @@ fun SearchScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(results) { res ->
+                    items(results, key = { "${it.providerName}:${it.item.url.ifBlank { it.item.name }}" }) { res ->
                         BadgedSearchCard(
                             result = res,
                             onClick = { onNavigateToDetails(res.providerName, res.item.url) }

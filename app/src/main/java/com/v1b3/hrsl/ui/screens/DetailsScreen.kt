@@ -55,19 +55,19 @@ fun DetailsScreen(
     var activeUrl by rememberSaveable(url) { mutableStateOf(url) }
     var selectedSeason by rememberSaveable(url) { mutableStateOf(1) }
 
-    // In-memory cache of LoadResponse per provider for instantaneous server switching
-    val providerDetailsCache = remember { mutableMapOf<String, LoadResponse>() }
+    // In-memory cache of LoadResponse per provider for instantaneous server switching scoped to this media
+    val providerDetailsCache = remember(url) { mutableMapOf<String, LoadResponse>() }
 
-    var loadResponse by remember {
+    var loadResponse by remember(url) {
         mutableStateOf(CrossProviderResolver.getCachedLoadResponse(activeProviderName, activeUrl))
     }
-    var isLoading by remember { mutableStateOf(loadResponse == null) }
-    var isSwitchingServer by remember { mutableStateOf(false) }
-    var isBlocked by remember { mutableStateOf(false) }
+    var isLoading by remember(url) { mutableStateOf(loadResponse == null) }
+    var isSwitchingServer by remember(url) { mutableStateOf(false) }
+    var isBlocked by remember(url) { mutableStateOf(false) }
 
     // Alternative Providers discovery state (lifted to top level so it survives screen transitions)
-    var isDiscoveringAlternatives by remember { mutableStateOf(false) }
-    var alternativeProviders by remember {
+    var isDiscoveringAlternatives by remember(url) { mutableStateOf(false) }
+    var alternativeProviders by remember(url) {
         mutableStateOf<List<DiscoveredProvider>>(
             CrossProviderResolver.getCachedDiscovery(loadResponse?.name ?: "") ?: emptyList()
         )
@@ -209,7 +209,13 @@ fun DetailsScreen(
 
         withContext(Dispatchers.IO) {
             try {
-                val raw = p.load(activeUrl)
+                val fullUrl = if (!activeUrl.startsWith("http://") && !activeUrl.startsWith("https://") && !activeUrl.startsWith("{") && !activeUrl.startsWith("[")) {
+                    val main = p.mainUrl.removeSuffix("/")
+                    if (activeUrl.startsWith("/")) "$main$activeUrl" else "$main/$activeUrl"
+                } else {
+                    activeUrl
+                }
+                val raw = p.load(fullUrl)
                 val isLegit = raw != null &&
                         com.v1b3.hrsl.core.filter.ContentFilter.isLegitLoadResponse(raw, activeProviderName) &&
                         (activeProviderName != providerName || !activeProviderName.contains("MovieBox", ignoreCase = true) || com.v1b3.hrsl.core.filter.ImdbVerifier.verifyTitle(raw.name))
@@ -226,11 +232,13 @@ fun DetailsScreen(
                     loadResponse = raw
                     isBlocked = false
                 } else {
-                    Log.w("HRSL-DetailsScreen", "Failed to load from $activeProviderName")
+                    Log.w("HRSL-DetailsScreen", "Failed to load from $activeProviderName for $fullUrl")
                     if (activeProviderName != providerName && providerDetailsCache.containsKey(providerName)) {
                         activeProviderName = providerName
                         activeUrl = url
                         loadResponse = providerDetailsCache[providerName]
+                    } else if (activeProviderName == providerName) {
+                        loadResponse = null
                     }
                 }
             } catch (e: Throwable) {
@@ -239,6 +247,8 @@ fun DetailsScreen(
                     activeProviderName = providerName
                     activeUrl = url
                     loadResponse = providerDetailsCache[providerName]
+                } else if (activeProviderName == providerName) {
+                    loadResponse = null
                 }
             }
             isLoading = false

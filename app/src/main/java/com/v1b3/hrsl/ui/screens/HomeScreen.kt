@@ -629,7 +629,7 @@ fun SectionMediaRail(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(items) { item ->
+            items(items, key = { it.url.ifBlank { it.name } }) { item ->
                 SearchMediaCard(item = item, onClick = { onItemClick(item) })
             }
         }
