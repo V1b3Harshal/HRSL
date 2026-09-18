@@ -53,7 +53,7 @@ object EdgeCacheClient {
             val reqBuilder = Request.Builder()
                 .url("$EDGE_BASE/api/v1/stream/resolve")
                 .post(payload.toRequestBody("application/json".toMediaType()))
-                .header("User-Agent", "HRSL-Next/1.0")
+                .header("User-Agent", "HRSL/1.0")
 
             if (!token.isNullOrBlank()) {
                 reqBuilder.header("Authorization", "Bearer $token")
@@ -139,7 +139,7 @@ object EdgeCacheClient {
                 .url("$EDGE_BASE/api/v1/stream/seed")
                 .post(payload.toRequestBody("application/json".toMediaType()))
                 .header("Content-Type", "application/json")
-                .header("User-Agent", "HRSL-Next/1.0")
+                .header("User-Agent", "HRSL/1.0")
                 .header("X-App-Timestamp", now.toString())
                 .header("X-App-Signature", signature)
 

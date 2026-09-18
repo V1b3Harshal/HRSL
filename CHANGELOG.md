@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to the HRSL-Next project are documented in this file.
+All notable changes to the HRSL project are documented in this file.
 
 ---
 

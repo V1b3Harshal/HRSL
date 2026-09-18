@@ -71,7 +71,7 @@ object RecipeExecutor {
                 .url("$EDGE_BASE/api/v1/pipeline/recipe")
                 .post(payload.toRequestBody("application/json".toMediaType()))
                 .header("Content-Type", "application/json")
-                .header("User-Agent", "HRSL-Next/1.0")
+                .header("User-Agent", "HRSL/1.0")
                 .header("X-App-Timestamp", now.toString())
                 .header("X-App-Signature", signature)
 

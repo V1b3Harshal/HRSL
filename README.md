@@ -1,4 +1,4 @@
-# HRSL-Next
+# HRSL
 
 > High-performance, edge-accelerated, enterprise-hardened media streaming client for Android 14+ (API 34+).
 
@@ -6,7 +6,7 @@
 
 ## 🏗️ Architectural Overview
 
-HRSL-Next combines native Android media rendering, in-memory bytecode plugin isolation, low-latency Cloudflare Edge KV caching, and a multi-layered Rust security shield to deliver resilient, buffer-free playback across multiple content providers.
+HRSL combines native Android media rendering, in-memory bytecode plugin isolation, low-latency Cloudflare Edge KV caching, and a multi-layered Rust security shield to deliver resilient, buffer-free playback across multiple content providers.
 
 ```mermaid
 flowchart TD
@@ -85,7 +85,7 @@ flowchart TD
 ## 📂 Project Structure
 
 ```
-HRSL-Next/
+HRSL/
 ├── app/
 │   ├── src/main/
 │   │   ├── assets/hrsl_plugins/      # Encrypted (.enc) provider plugins

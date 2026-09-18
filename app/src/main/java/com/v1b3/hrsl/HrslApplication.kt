@@ -10,7 +10,7 @@ import com.v1b3.hrsl.core.plugins.PluginLoader
 
 class HrslApplication : Application() {
     companion object {
-        private const val TAG = "HRSL-Next"
+        private const val TAG = "HRSL"
         lateinit var instance: HrslApplication
             private set
     }
@@ -18,7 +18,7 @@ class HrslApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
-        Log.i(TAG, "Booting HRSL-Next modern application shell...")
+        Log.i(TAG, "Booting HRSL modern application shell...")
 
         // 0. Pre-flight Hardware & Video Decoder Profile Assessment
         com.v1b3.hrsl.core.player.DeviceHardwareProfile.init(this)

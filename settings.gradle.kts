@@ -16,5 +16,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "HRSL-Next"
+rootProject.name = "HRSL"
 include(":app")

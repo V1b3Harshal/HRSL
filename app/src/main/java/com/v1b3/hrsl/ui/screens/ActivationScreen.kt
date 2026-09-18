@@ -107,7 +107,7 @@ fun ActivationScreen(
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "HRSL NEXT",
+                    text = "HRSL",
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontWeight = FontWeight.Black,
                         letterSpacing = 2.sp,

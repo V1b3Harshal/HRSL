@@ -45,7 +45,7 @@ object SearchSuggestionApi {
             val url = "$TMDB_API_URL?api_key=$TMDB_API_KEY&query=${java.net.URLEncoder.encode(trimmed, "UTF-8")}&language=en-US"
             val req = Request.Builder()
                 .url(url)
-                .header("User-Agent", "HRSL-Next/1.0")
+                .header("User-Agent", "HRSL/1.0")
                 .build()
 
             val resp = httpClient.newCall(req).execute()
