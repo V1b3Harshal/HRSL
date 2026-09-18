@@ -1,21 +1,40 @@
-# Gradle
+# Gradle build outputs
 .gradle/
 build/
+app/build/
+*.apk
+*.aab
+output.json
 
-# Android Studio / IntelliJ
-.idea/
-*.iml
+# Heap dumps and profiling
+*.hprof
 captures/
 
-# Local machine SDK paths
+# Android Studio / IntelliJ / VS Code
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Local SDK paths
 local.properties
 
-# NDK / native build outputs
+# NDK / Native build outputs
 .externalNativeBuild/
+.cxx/
 cxx/
 
 # Rust build artifacts
+target/
 hrsl-core/target/
 
-# Kotlin
+# Kotlin cache
 .kotlin/
+
+# Cloudflare Edge Workers
+workers/node_modules/
+workers/.wrangler/
+workers/dist/
+workers/.dev.vars
+workers/.env
+workers/*.log

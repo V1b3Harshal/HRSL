@@ -1,0 +1,87 @@
+export interface Bindings {
+  DB: D1Database;
+  STREAM_CACHE?: KVNamespace;
+  ENVIRONMENT: string;
+  API_VERSION: string;
+  API_SECRET?: string;
+  ADMIN_SECRET?: string;
+  JWT_SECRET?: string;
+  CLERK_SECRET_KEY?: string;
+  CLERK_PUBLISHABLE_KEY?: string;
+}
+
+export type ProviderId = 'moviebox' | 'moviebox_in' | 'cncverse';
+
+export interface StreamHeader {
+  [key: string]: string;
+}
+
+export interface StreamSubtitle {
+  url: string;
+  name: string;
+  lang: string;
+}
+
+export interface StreamResult {
+  url: string;
+  quality?: number;
+  isM3u8: boolean;
+  headers?: StreamHeader;
+  subtitles?: StreamSubtitle[];
+}
+
+export interface MediaEpisode {
+  id: string;
+  title: string;
+  season?: number;
+  episode?: number;
+  data: string;
+  poster?: string;
+}
+
+export interface MediaDetails {
+  id: string;
+  title: string;
+  provider: ProviderId;
+  type: 'movie' | 'tv';
+  year?: number;
+  description?: string;
+  poster?: string;
+  episodes?: MediaEpisode[];
+}
+
+export interface MediaSearchResult {
+  id: string;
+  title: string;
+  provider: ProviderId;
+  type: 'movie' | 'tv';
+  poster?: string;
+  year?: number;
+}
+
+// --- Single-Flight Pipeline Protocol ---
+
+export interface PipelineStep {
+  id: string;
+  method: 'GET' | 'POST';
+  url: string;
+  headers: Record<string, string>;
+  body?: string;
+  isCaptchaCandidate?: boolean;
+}
+
+export interface PipelineExtraction {
+  stepId: string;
+  type: 'JSON_PATH' | 'REGEX';
+  target: string; // e.g. "data.streams[0].url" or "video_link"
+  outputType: 'STREAM_URL' | 'AUTH_HEADER' | 'NEXT_URL';
+  headerKey?: string;
+}
+
+export interface PipelineRecipe {
+  provider: ProviderId;
+  id: string;
+  steps: PipelineStep[];
+  extractions: PipelineExtraction[];
+  playbackHeaders: Record<string, string>;
+}

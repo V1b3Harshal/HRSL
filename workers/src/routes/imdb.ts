@@ -1,0 +1,229 @@
+import { Hono } from 'hono';
+import { Bindings } from '../types';
+import { D1KVAdapter } from '../db/d1kv';
+
+const imdbRouter = new Hono<{ Bindings: Bindings }>();
+
+const GRAPHQL_URL = 'https://api.graphql.imdb.com/';
+
+const DEFAULT_HEADERS = {
+  'Content-Type': 'application/json',
+  'Accept': 'application/json',
+  'Origin': 'https://www.imdb.com',
+  'Referer': 'https://www.imdb.com/',
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+};
+
+const ADULT_REGEX =
+  /\b(18\s*\+|18\s*plus|xxx|porn\w*|erotic\w*|jav|hentai|nsfw|ullu|kooku|primeplay|rabbit\s*movies|fliz|hot\s*shots|hot\s*web|hot\s*romance|erotic\s*romance|adult\s*romance|chikooflix|desipapa|boon|neonx|uncensored\s*(?:adult|video|episodes?)|desi\s*bhabhi|bhabhi|aunty|sexy?\s*(?:video|clip|scene|movie)?|hot\s*scenes?|bold\s*scenes?|unrated\s*(?:version|edition|scenes?)|mms|webcam|nude|naked|strip\s*(?:club|show|tease)?|escort|call\s*girl|gupchup|hunters|cinemadaddi|mangoflix|besharams)\b/i;
+
+const SEARCH_QUERY = `
+query Search($searchTerm: String!, $first: Int!) {
+  mainSearch(first: $first, options: {searchTerm: $searchTerm, type: TITLE, includeAdult: false}) {
+    edges {
+      node {
+        entity {
+          ... on Title {
+            id
+            titleText { text }
+            releaseYear { year }
+            titleType { text }
+          }
+        }
+      }
+    }
+  }
+}
+`;
+
+/**
+ * Query IMDb GraphQL API directly with includeAdult: false
+ */
+async function queryImdb(title: string): Promise<{ legit: boolean; imdbId?: string; title?: string; year?: number }> {
+  try {
+    const resp = await fetch(GRAPHQL_URL, {
+      method: 'POST',
+      headers: DEFAULT_HEADERS,
+      body: JSON.stringify({
+        query: SEARCH_QUERY,
+        variables: { searchTerm: title, first: 3 },
+      }),
+    });
+
+    if (!resp.ok) {
+      return { legit: false };
+    }
+
+    const json: any = await resp.json();
+    const edges = json?.data?.mainSearch?.edges || [];
+
+    for (const edge of edges) {
+      const entity = edge?.node?.entity;
+      if (entity?.id && entity?.titleText?.text) {
+        return {
+          legit: true,
+          imdbId: entity.id,
+          title: entity.titleText.text,
+          year: entity.releaseYear?.year,
+        };
+      }
+    }
+
+    return { legit: false };
+  } catch {
+    return { legit: false };
+  }
+}
+
+/**
+ * Intelligent verification with server-side regex, D1/KV learning blocklist, and IMDb GraphQL
+ */
+async function verifyTitleHelper(
+  title: string,
+  d1kv?: D1KVAdapter,
+  kv?: KVNamespace
+): Promise<{ legit: boolean; imdbId?: string; title?: string; year?: number; blocked?: boolean; cached?: boolean }> {
+  const clean = title.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').trim();
+
+  // 1. Immediate server-side regex filter
+  if (ADULT_REGEX.test(title) || ADULT_REGEX.test(clean)) {
+    return { legit: false, blocked: true, cached: false };
+  }
+
+  const cacheKey = `imdb:verify:${clean}`;
+  const blockKey = `blocklist:${clean}`;
+
+  // 2. Check D1 / KV for learned blocklist & cached status
+  if (d1kv) {
+    try {
+      const blocked = await d1kv.get(blockKey, 'json');
+      if (blocked) {
+        return { legit: false, blocked: true, cached: true };
+      }
+
+      const cached: any = await d1kv.get(cacheKey, 'json');
+      if (cached) {
+        return { ...cached, cached: true };
+      }
+    } catch {}
+  } else if (kv) {
+    try {
+      const blocked = await kv.get(blockKey, 'json');
+      if (blocked) {
+        return { legit: false, blocked: true, cached: true };
+      }
+
+      const cached: any = await kv.get(cacheKey, 'json');
+      if (cached) {
+        return { ...cached, cached: true };
+      }
+    } catch {}
+  }
+
+  // 3. Query IMDb GraphQL (includeAdult: false)
+  const result = await queryImdb(clean);
+
+  // 4. Cache positive verified titles to preserve daily write quota
+  if (result.legit) {
+    if (d1kv) {
+      try {
+        await d1kv.put(cacheKey, JSON.stringify(result), {
+          expirationTtl: 60 * 60 * 24 * 30, // 30 days
+        });
+      } catch {}
+    } else if (kv) {
+      try {
+        await kv.put(cacheKey, JSON.stringify(result), {
+          expirationTtl: 60 * 60 * 24 * 30, // 30 days
+        });
+      } catch {}
+    }
+  }
+
+  return { ...result, cached: false };
+}
+
+/**
+ * GET /verify?title=Deadpool
+ */
+imdbRouter.get('/verify', async (c) => {
+  const title = c.req.query('title')?.trim();
+  if (!title) {
+    return c.json({ error: 'Missing title query parameter' }, 400);
+  }
+
+  const d1kv = c.env.DB ? new D1KVAdapter(c.env.DB) : undefined;
+  const result = await verifyTitleHelper(title, d1kv, c.env.STREAM_CACHE);
+  return c.json(result);
+});
+
+/**
+ * POST /batch-verify
+ * Body: { "titles": ["Deadpool", "Some Scraper Adult Video", "Loki"] }
+ */
+imdbRouter.post('/batch-verify', async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const titles: string[] = body.titles || [];
+
+  if (!Array.isArray(titles) || titles.length === 0) {
+    return c.json({ error: 'Expected non-empty titles array' }, 400);
+  }
+
+  const results: Record<string, { legit: boolean; imdbId?: string; year?: number; blocked?: boolean }> = {};
+  const d1kv = c.env.DB ? new D1KVAdapter(c.env.DB) : undefined;
+  const kv = c.env.STREAM_CACHE;
+
+  // Process all titles concurrently
+  await Promise.all(
+    titles.map(async (t) => {
+      const res = await verifyTitleHelper(t, d1kv, kv);
+      results[t] = res;
+    })
+  );
+
+  return c.json({ verified: results });
+});
+
+/**
+ * POST /report-blocked
+ * Learns blocked titles dynamically from client details/reports.
+ * Saves to D1/KV permanently so all clients block it immediately.
+ */
+imdbRouter.post('/report-blocked', async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const title = body.title?.trim();
+  if (!title) {
+    return c.json({ error: 'Missing title' }, 400);
+  }
+
+  const reason = body.reason || 'client_reported';
+  if (reason === 'unverified_batch_drop') {
+    return c.json({ success: true, title, learned: false, ignored: true });
+  }
+
+  const clean = title.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').trim();
+  const blockKey = `blocklist:${clean}`;
+
+  const payload = JSON.stringify({
+    legit: false,
+    blocked: true,
+    reason,
+    timestamp: Date.now(),
+  });
+
+  if (c.env.DB) {
+    try {
+      const d1kv = new D1KVAdapter(c.env.DB);
+      await d1kv.put(blockKey, payload, { expirationTtl: 60 * 60 * 24 * 30 });
+    } catch {}
+  } else if (c.env.STREAM_CACHE) {
+    try {
+      await c.env.STREAM_CACHE.put(blockKey, payload, { expirationTtl: 60 * 60 * 24 * 30 });
+    } catch {}
+  }
+
+  return c.json({ success: true, title: clean, learned: true });
+});
+
+export { imdbRouter };
