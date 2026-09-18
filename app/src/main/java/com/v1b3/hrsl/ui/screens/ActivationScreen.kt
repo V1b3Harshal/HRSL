@@ -3,6 +3,8 @@ package com.v1b3.hrsl.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -28,6 +30,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,9 +46,24 @@ fun ActivationScreen(
     val coroutineScope = rememberCoroutineScope()
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    var licenseKey by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var otpCode by remember { mutableStateOf("") }
+    var step by remember { mutableIntStateOf(0) } // 0 = Enter Email, 1 = Enter OTP
+    var clerkFlowId by remember { mutableStateOf("") }
+    var clientAuth by remember { mutableStateOf("") }
+    var mode by remember { mutableStateOf("sign_up") }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var infoMessage by remember { mutableStateOf<String?>(null) }
+    var resendCooldown by remember { mutableIntStateOf(0) }
+
+    // Resend countdown timer
+    LaunchedEffect(resendCooldown) {
+        if (resendCooldown > 0) {
+            kotlinx.coroutines.delay(1000L)
+            resendCooldown -= 1
+        }
+    }
 
     val deviceId = remember { AuthManager.getDeviceId(context) }
     val displayDeviceId = remember(deviceId) {
@@ -62,10 +80,10 @@ fun ActivationScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 480.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .widthIn(max = 440.dp)
+                .clip(RoundedCornerShape(20.dp))
                 .background(CharcoalSurface)
-                .border(1.dp, CharcoalBorder, RoundedCornerShape(16.dp))
+                .border(1.dp, CharcoalBorder, RoundedCornerShape(20.dp))
                 .padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp)
@@ -76,11 +94,11 @@ fun ActivationScreen(
                     .size(64.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(CharcoalElevated)
-                    .border(1.dp, CrimsonRed.copy(alpha = 0.5f), RoundedCornerShape(16.dp)),
+                    .border(1.dp, CrimsonRed.copy(alpha = 0.6f), RoundedCornerShape(16.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Default.VpnKey,
+                    imageVector = if (step == 0) Icons.Default.Email else Icons.Default.LockReset,
                     contentDescription = null,
                     tint = CrimsonRed,
                     modifier = Modifier.size(32.dp)
@@ -97,7 +115,7 @@ fun ActivationScreen(
                     )
                 )
                 Text(
-                    text = "HARDWARE-BOUND ACCESS GATEWAY",
+                    text = if (step == 0) "SECURE EMAIL ACCESS" else "ENTER VERIFICATION CODE",
                     style = MaterialTheme.typography.labelSmall.copy(
                         letterSpacing = 1.5.sp,
                         color = CrimsonRed,
@@ -106,67 +124,362 @@ fun ActivationScreen(
                 )
             }
 
-            Text(
-                text = "Enter your license key to authenticate this hardware device. Each key binds directly to your device cryptographic profile.",
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    color = TextSecondary,
-                    textAlign = TextAlign.Center,
-                    lineHeight = 20.sp
+            if (step == 0) {
+                // --- Step 0: Enter Email Address ---
+                Text(
+                    text = "Enter your email to sign in or create an account. A 6-digit security code will be sent to your inbox.",
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        color = TextSecondary,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 20.sp
+                    )
                 )
-            )
 
-            // License Key Input
-            OutlinedTextField(
-                value = licenseKey,
-                onValueChange = { input ->
-                    licenseKey = input.uppercase().filter { it.isLetterOrDigit() || it == '-' }
-                    errorMessage = null
-                },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("License Key", color = TextSecondary) },
-                placeholder = { Text("HRSL-VIP-XXXX-XXXX", color = TextSecondary.copy(alpha = 0.5f)) },
-                textStyle = MaterialTheme.typography.bodyLarge.copy(
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary
-                ),
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Characters,
-                    imeAction = ImeAction.Done
-                ),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        keyboardController?.hide()
-                    }
-                ),
-                trailingIcon = {
-                    IconButton(
-                        onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            val clip = clipboard?.primaryClip?.getItemAt(0)?.text?.toString()?.trim()
-                            if (!clip.isNullOrEmpty()) {
-                                licenseKey = clip.uppercase().filter { it.isLetterOrDigit() || it == '-' }
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { input ->
+                        email = input.trim()
+                        errorMessage = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Email,
+                            contentDescription = null,
+                            tint = if (email.isNotBlank()) CrimsonRed else TextSecondary
+                        )
+                    },
+                    label = { Text("Email Address", color = TextSecondary) },
+                    placeholder = { Text("name@example.com", color = TextSecondary.copy(alpha = 0.5f)) },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = TextPrimary
+                    ),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Send
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onSend = {
+                            if (email.isNotBlank() && !isLoading) {
+                                keyboardController?.hide()
+                                isLoading = true
                                 errorMessage = null
+                                coroutineScope.launch {
+                                    val res = AuthManager.sendOtp(context, email)
+                                    isLoading = false
+                                    when (res) {
+                                        is AuthManager.OtpSendResult.Success -> {
+                                            clerkFlowId = res.clerkFlowId
+                                            clientAuth = res.clientAuth
+                                            mode = res.mode
+                                            step = 1
+                                            resendCooldown = 60
+                                            infoMessage = "Code sent to $email"
+                                        }
+                                        is AuthManager.OtpSendResult.Failure -> {
+                                            errorMessage = res.message
+                                        }
+                                    }
+                                }
                             }
                         }
+                    ),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CrimsonRed,
+                        unfocusedBorderColor = CharcoalBorder,
+                        cursorColor = CrimsonRed,
+                        focusedContainerColor = CharcoalElevated,
+                        unfocusedContainerColor = CharcoalElevated
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                )
+
+                Button(
+                    onClick = {
+                        if (email.isBlank()) {
+                            errorMessage = "Please enter your email address."
+                            return@Button
+                        }
+                        if (resendCooldown > 0) {
+                            errorMessage = "Please wait ${resendCooldown}s before requesting another code."
+                            return@Button
+                        }
+                        keyboardController?.hide()
+                        isLoading = true
+                        errorMessage = null
+
+                        coroutineScope.launch {
+                            val res = AuthManager.sendOtp(context, email)
+                            isLoading = false
+                            when (res) {
+                                is AuthManager.OtpSendResult.Success -> {
+                                    clerkFlowId = res.clerkFlowId
+                                    clientAuth = res.clientAuth
+                                    mode = res.mode
+                                    step = 1
+                                    resendCooldown = 60
+                                    infoMessage = "Code sent to $email"
+                                }
+                                is AuthManager.OtpSendResult.Failure -> {
+                                    errorMessage = res.message
+                                }
+                            }
+                        }
+                    },
+                    enabled = !isLoading && email.isNotBlank() && resendCooldown == 0,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CrimsonRed,
+                        contentColor = TextPrimary,
+                        disabledContainerColor = CharcoalElevated
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            color = TextPrimary,
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(imageVector = Icons.Default.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = if (resendCooldown > 0) "WAIT ${resendCooldown}S TO RESEND" else "SEND OTP CODE",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp
+                                )
+                            )
+                        }
+                    }
+                }
+            } else {
+                // --- Step 1: Enter 6-digit OTP ---
+                Text(
+                    text = "Enter the 6-digit security code sent to\n${email.lowercase()}",
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        color = TextSecondary,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 20.sp
+                    )
+                )
+
+                OutlinedTextField(
+                    value = otpCode,
+                    onValueChange = { input ->
+                        val filtered = input.filter { it.isDigit() }.take(6)
+                        otpCode = filtered
+                        errorMessage = null
+                        if (filtered.length == 6 && !isLoading) {
+                            keyboardController?.hide()
+                            isLoading = true
+                            coroutineScope.launch {
+                                val res = AuthManager.verifyOtp(context, email, filtered, mode, clerkFlowId, clientAuth)
+                                isLoading = false
+                                when (res) {
+                                    is AuthManager.ActivationResult.Success -> {
+                                        Toast.makeText(context, "Welcome! Access granted.", Toast.LENGTH_SHORT).show()
+                                        onActivated()
+                                    }
+                                    is AuthManager.ActivationResult.Failure -> {
+                                        errorMessage = res.message
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("6-Digit Code", color = TextSecondary) },
+                    placeholder = { Text("123456", color = TextSecondary.copy(alpha = 0.5f)) },
+                    textStyle = MaterialTheme.typography.headlineSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        letterSpacing = 8.sp,
+                        color = TextPrimary
+                    ),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.NumberPassword,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (otpCode.length == 6 && !isLoading) {
+                                keyboardController?.hide()
+                                isLoading = true
+                                errorMessage = null
+                                coroutineScope.launch {
+                                    val res = AuthManager.verifyOtp(context, email, otpCode, mode, clerkFlowId, clientAuth)
+                                    isLoading = false
+                                    when (res) {
+                                        is AuthManager.ActivationResult.Success -> {
+                                            Toast.makeText(context, "Welcome! Access granted.", Toast.LENGTH_SHORT).show()
+                                            onActivated()
+                                        }
+                                        is AuthManager.ActivationResult.Failure -> {
+                                            errorMessage = res.message
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    ),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CrimsonRed,
+                        unfocusedBorderColor = CharcoalBorder,
+                        cursorColor = CrimsonRed,
+                        focusedContainerColor = CharcoalElevated,
+                        unfocusedContainerColor = CharcoalElevated
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                )
+
+                Button(
+                    onClick = {
+                        if (otpCode.length < 6) {
+                            errorMessage = "Please enter the complete 6-digit code."
+                            return@Button
+                        }
+                        keyboardController?.hide()
+                        isLoading = true
+                        errorMessage = null
+
+                        coroutineScope.launch {
+                            val res = AuthManager.verifyOtp(context, email, otpCode, mode, clerkFlowId, clientAuth)
+                            isLoading = false
+                            when (res) {
+                                is AuthManager.ActivationResult.Success -> {
+                                    Toast.makeText(context, "Welcome! Access granted.", Toast.LENGTH_SHORT).show()
+                                    onActivated()
+                                }
+                                is AuthManager.ActivationResult.Failure -> {
+                                    errorMessage = res.message
+                                }
+                            }
+                        }
+                    },
+                    enabled = !isLoading && otpCode.length == 6,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CrimsonRed,
+                        contentColor = TextPrimary,
+                        disabledContainerColor = CharcoalElevated
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            color = TextPrimary,
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(imageVector = Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = "VERIFY & ENTER",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp
+                                )
+                            )
+                        }
+                    }
+                }
+
+                // Security & Expiration notice
+                Text(
+                    text = "Security codes expire in 10 minutes. Only the most recently requested code is active.",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = TextSecondary.copy(alpha = 0.7f),
+                        fontSize = 11.sp,
+                        textAlign = TextAlign.Center
+                    ),
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                )
+
+                // Resend and Back Buttons
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = {
+                            step = 0
+                            otpCode = ""
+                            errorMessage = null
+                            infoMessage = null
+                        }
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.ContentPaste,
-                            contentDescription = "Paste Key",
-                            tint = TextSecondary
+                        Text(
+                            text = "← Change Email",
+                            style = MaterialTheme.typography.labelMedium.copy(color = TextSecondary)
                         )
                     }
-                },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = CrimsonRed,
-                    unfocusedBorderColor = CharcoalBorder,
-                    cursorColor = CrimsonRed,
-                    focusedContainerColor = CharcoalElevated,
-                    unfocusedContainerColor = CharcoalElevated
-                ),
-                shape = RoundedCornerShape(12.dp)
-            )
+
+                    TextButton(
+                        onClick = {
+                            if (resendCooldown == 0 && !isLoading) {
+                                isLoading = true
+                                errorMessage = null
+                                coroutineScope.launch {
+                                    val res = AuthManager.sendOtp(context, email)
+                                    isLoading = false
+                                    when (res) {
+                                        is AuthManager.OtpSendResult.Success -> {
+                                            clerkFlowId = res.clerkFlowId
+                                            clientAuth = res.clientAuth
+                                            mode = res.mode
+                                            resendCooldown = 60
+                                            infoMessage = "New code sent to $email"
+                                        }
+                                        is AuthManager.OtpSendResult.Failure -> {
+                                            errorMessage = res.message
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        enabled = resendCooldown == 0 && !isLoading
+                    ) {
+                        Text(
+                            text = if (resendCooldown > 0) "Resend in ${resendCooldown}s" else "Resend Code",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = if (resendCooldown == 0) CrimsonRed else TextSecondary.copy(alpha = 0.5f)
+                            )
+                        )
+                    }
+                }
+            }
+
+            // Info / Success feedback
+            AnimatedVisibility(
+                visible = infoMessage != null && errorMessage == null,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                infoMessage?.let { msg ->
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall.copy(color = Color(0xFF4CAF50)),
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
 
             // Error banner
             AnimatedVisibility(
@@ -199,59 +512,6 @@ fun ActivationScreen(
                 }
             }
 
-            // Activate Button
-            Button(
-                onClick = {
-                    if (licenseKey.isBlank()) {
-                        errorMessage = "Please enter your license key."
-                        return@Button
-                    }
-                    keyboardController?.hide()
-                    isLoading = true
-                    errorMessage = null
-
-                    coroutineScope.launch {
-                        val result = AuthManager.activate(context, licenseKey)
-                        isLoading = false
-                        when (result) {
-                            is AuthManager.ActivationResult.Success -> {
-                                Toast.makeText(context, "Hardware successfully authorized!", Toast.LENGTH_SHORT).show()
-                                onActivated()
-                            }
-                            is AuthManager.ActivationResult.Failure -> {
-                                errorMessage = result.message
-                            }
-                        }
-                    }
-                },
-                enabled = !isLoading,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = CrimsonRed,
-                    contentColor = TextPrimary,
-                    disabledContainerColor = CharcoalElevated
-                ),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(22.dp),
-                        color = TextPrimary,
-                        strokeWidth = 2.dp
-                    )
-                } else {
-                    Text(
-                        text = "ACTIVATE HARDWARE",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
-                        )
-                    )
-                }
-            }
-
             // Hardware Fingerprint Info
             Row(
                 modifier = Modifier
@@ -274,7 +534,7 @@ fun ActivationScreen(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "ID: $displayDeviceId",
+                    text = "DEVICE: $displayDeviceId",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = FontFamily.Monospace,
                         color = TextSecondary

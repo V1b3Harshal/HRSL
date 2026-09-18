@@ -181,42 +181,52 @@ private fun buildStreamMediaSource(
         .retryOnConnectionFailure(true)
         .addInterceptor { chain ->
             val req = chain.request()
-            val urlStr = req.url.toString()
+            val reqUrl = req.url
+            val secureUrl = if (reqUrl.scheme == "http" && reqUrl.host != "127.0.0.1" && reqUrl.host != "localhost") {
+                reqUrl.newBuilder().scheme("https").build()
+            } else {
+                reqUrl
+            }
+            val builder = if (secureUrl != reqUrl) req.newBuilder().url(secureUrl) else req.newBuilder()
+            val urlStr = secureUrl.toString()
             if (isNetmirror && urlStr.contains(".m3u8")) {
                 val currentCookie = req.header("Cookie") ?: ""
                 val newCookie = if (currentCookie.isBlank()) "hd=on" else if (!currentCookie.contains("hd=on")) "$currentCookie; hd=on" else currentCookie
-                val newReq = req.newBuilder()
-                    .header("Cookie", newCookie)
-                    .build()
-                chain.proceed(newReq)
-            } else {
-                chain.proceed(req)
+                builder.header("Cookie", newCookie)
             }
+            chain.proceed(builder.build())
         }
         .build()
 
     val okHttpDataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
         .setDefaultRequestProperties(mergedHeaders)
-    val streamHost = try { Uri.parse(item.url).host ?: "media" } catch (_: Throwable) { "media" }
+
+    val playUrl = if (item.url.startsWith("http://", ignoreCase = true) && !item.url.contains("127.0.0.1") && !item.url.contains("localhost")) {
+        item.url.replaceFirst("http://", "https://", ignoreCase = true)
+    } else {
+        item.url
+    }
+
+    val streamHost = try { Uri.parse(playUrl).host ?: "media" } catch (_: Throwable) { "media" }
     android.util.Log.d("HRSL-Player", "Prepared secure data source for $streamHost")
 
     val dataSourceFactory = DefaultDataSource.Factory(context, okHttpDataSourceFactory)
 
     return when {
-        item.format.equals("DASH", ignoreCase = true) || item.url.contains(".mpd") -> {
+        item.format.equals("DASH", ignoreCase = true) || playUrl.contains(".mpd") -> {
             DashMediaSource.Factory(dataSourceFactory)
                 .createMediaSource(
                     MediaItem.Builder()
-                        .setUri(Uri.parse(item.url))
+                        .setUri(Uri.parse(playUrl))
                         .setMimeType(MimeTypes.APPLICATION_MPD)
                         .build()
                 )
         }
-        item.format.equals("M3U8", ignoreCase = true) || item.url.contains(".m3u8") -> {
+        item.format.equals("M3U8", ignoreCase = true) || playUrl.contains(".m3u8") -> {
             HlsMediaSource.Factory(dataSourceFactory)
                 .createMediaSource(
                     MediaItem.Builder()
-                        .setUri(Uri.parse(item.url))
+                        .setUri(Uri.parse(playUrl))
                         .setMimeType(MimeTypes.APPLICATION_M3U8)
                         .build()
                 )
@@ -226,7 +236,7 @@ private fun buildStreamMediaSource(
             // Seeking for cues forces ExoPlayer to seek to the end of multi-GB files, which stalls
             // or downloads the whole file when streaming over HTTP (especially on non-range hosts
             // like Google Usercontent or Pixeldrain). For range hosts, cues are parsed for full seeking.
-            val isNonRange = isNonRangeHost(item.url)
+            val isNonRange = isNonRangeHost(playUrl)
             val extractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory().apply {
                 val matroskaFlags = if (isNonRange) {
                     androidx.media3.extractor.mkv.MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES or
@@ -238,7 +248,7 @@ private fun buildStreamMediaSource(
                 setConstantBitrateSeekingEnabled(true)
             }
             ProgressiveMediaSource.Factory(dataSourceFactory, extractorsFactory)
-                .createMediaSource(MediaItem.fromUri(Uri.parse(item.url)))
+                .createMediaSource(MediaItem.fromUri(Uri.parse(playUrl)))
         }
     }
 }
@@ -1357,7 +1367,7 @@ fun Media3PlayerSurface(
 
                                         if (s.url.contains("cloudflarestorage", ignoreCase = true)) {
                                             append(" · Cloudflare R2")
-                                        } else if (s.url.contains("workers.dev", ignoreCase = true)) {
+                                        } else if (s.url.contains("workers.dev", ignoreCase = true) || s.url.contains("hprime.xyz", ignoreCase = true)) {
                                             append(" · Cloudflare Worker")
                                         } else if (s.url.contains("cloudfront", ignoreCase = true)) {
                                             append(" · CloudFront")

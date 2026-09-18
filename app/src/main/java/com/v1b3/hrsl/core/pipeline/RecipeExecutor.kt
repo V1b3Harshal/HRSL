@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
 
 object RecipeExecutor {
     private const val TAG = "HRSL-RecipeExecutor"
-    private const val EDGE_BASE = "https://hrsl-edge-api.hraj1137.workers.dev"
+    private val EDGE_BASE = "https://${EdgeSecurityConfig.EDGE_HOSTNAME}"
 
     private val httpClient = EdgeSecurityConfig.createPinnedClient(8, 12)
 
@@ -64,14 +64,25 @@ object RecipeExecutor {
             val now = System.currentTimeMillis()
             val signature = HrslNative.signWorkerRequest(payload, now)
 
-            val req = Request.Builder()
+            val token = com.v1b3.hrsl.core.security.AuthManager.getSessionToken()
+            val deviceId = com.v1b3.hrsl.core.security.AuthManager.getDeviceId()
+
+            val reqBuilder = Request.Builder()
                 .url("$EDGE_BASE/api/v1/pipeline/recipe")
                 .post(payload.toRequestBody("application/json".toMediaType()))
                 .header("Content-Type", "application/json")
                 .header("User-Agent", "HRSL-Next/1.0")
                 .header("X-App-Timestamp", now.toString())
                 .header("X-App-Signature", signature)
-                .build()
+
+            if (!token.isNullOrBlank()) {
+                reqBuilder.header("Authorization", "Bearer $token")
+            }
+            if (!deviceId.isNullOrBlank()) {
+                reqBuilder.header("X-Device-Id", deviceId)
+            }
+
+            val req = reqBuilder.build()
 
             val (isSuccess, code, bodyStr) = httpClient.newCall(req).execute().use { resp ->
                 Triple(resp.isSuccessful, resp.code, resp.body?.string())

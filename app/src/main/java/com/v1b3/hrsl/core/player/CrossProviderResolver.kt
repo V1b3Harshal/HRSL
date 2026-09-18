@@ -520,7 +520,7 @@ object CrossProviderResolver {
                     item.url.contains("fast", ignoreCase = true) -> 80
                     item.url.contains("fsl", ignoreCase = true) -> 78
                     item.url.contains("hubcloud", ignoreCase = true) -> 75
-                    item.url.contains("workers.dev", ignoreCase = true) -> 70
+                    item.url.contains("workers.dev", ignoreCase = true) || item.url.contains("hprime.xyz", ignoreCase = true) -> 70
                     item.url.contains("pixeldrain", ignoreCase = true) -> 20
                     else -> 50
                 }

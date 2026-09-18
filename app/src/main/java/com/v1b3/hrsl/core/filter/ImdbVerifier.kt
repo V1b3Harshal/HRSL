@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
 
 object ImdbVerifier {
     private const val TAG = "HRSL-ImdbVerifier"
-    private const val WORKER_BASE = "https://hrsl-edge-api.hraj1137.workers.dev/api/v1/imdb"
+    private val WORKER_BASE = "https://${EdgeSecurityConfig.EDGE_HOSTNAME}/api/v1/imdb"
     private const val PREFS_NAME = "hrsl_verified_titles_cache_v1"
     private const val CACHE_TTL_MS = 30L * 24 * 60 * 60 * 1000L // 30-day cache resilience
 

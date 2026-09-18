@@ -23,5 +23,6 @@ object HrslNative {
     external fun getClientToken(timestamp: Long): String
     external fun signWorkerRequest(body: String, timestamp: Long): String
     external fun decryptPayload(ciphertext: ByteArray, nonce: ByteArray, key: ByteArray): ByteArray
+    external fun decryptRecipePayload(ivB64: String, payloadB64: String): String
     external fun getSecurityReport(): String
 }

@@ -64,6 +64,11 @@ object AuthManager {
         data class Failure(val code: String, val message: String) : ActivationResult()
     }
 
+    sealed class OtpSendResult {
+        data class Success(val mode: String, val clerkFlowId: String, val clientAuth: String, val message: String) : OtpSendResult()
+        data class Failure(val code: String, val message: String) : OtpSendResult()
+    }
+
     private val _authState = MutableStateFlow<AuthState>(AuthState.Loading)
     val authState: StateFlow<AuthState> = _authState.asStateFlow()
 
@@ -71,11 +76,25 @@ object AuthManager {
         EdgeSecurityConfig.createPinnedClient(connectTimeoutSec = 8, readTimeoutSec = 15)
     }
 
+    @Volatile
+    private var cachedToken: String? = null
+
+    /**
+     * Retrieves the decrypted session token from memory or secure Android KeyStore vault.
+     */
+    fun getSessionToken(context: Context = com.v1b3.hrsl.HrslApplication.instance): String? {
+        val cached = cachedToken
+        if (!cached.isNullOrBlank()) return cached
+        val token = getEncryptedString(context, PREF_TOKEN)
+        cachedToken = token
+        return token
+    }
+
     /**
      * Computes deterministic, irreversible hardware fingerprint hash.
      * Raw identifiers never leave the device.
      */
-    fun getDeviceId(context: Context): String {
+    fun getDeviceId(context: Context = com.v1b3.hrsl.HrslApplication.instance): String {
         return try {
             val androidId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "UNKNOWN"
             val raw = buildString {
@@ -272,6 +291,185 @@ object AuthManager {
     }
 
     /**
+     * Exchanges a verified Clerk session/user token with backend.hprime.xyz for hardware-bound VIP access.
+     */
+    suspend fun exchangeClerk(context: Context, clerkToken: String, referralCode: String? = null): ActivationResult = withContext(Dispatchers.IO) {
+        val trimmedToken = clerkToken.trim()
+        if (trimmedToken.isEmpty()) {
+            return@withContext ActivationResult.Failure("EMPTY_TOKEN", "Clerk authentication token missing.")
+        }
+
+        val deviceId = getDeviceId(context)
+        val exchangeUrl = "https://${EdgeSecurityConfig.EDGE_HOSTNAME}/api/v1/auth/clerk-exchange"
+
+        try {
+            val jsonPayload = JSONObject().apply {
+                put("clerkToken", trimmedToken)
+                put("deviceId", deviceId)
+                if (!referralCode.isNullOrBlank()) {
+                    put("referralCode", referralCode.trim().uppercase())
+                }
+            }
+
+            val request = Request.Builder()
+                .url(exchangeUrl)
+                .post(jsonPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                val body = response.body.string()
+                val json = try { JSONObject(body) } catch (_: Throwable) { JSONObject() }
+
+                if (response.isSuccessful && json.optBoolean("success", false)) {
+                    val token = json.getString("token")
+                    val role = json.optString("role", "vip")
+                    val licenseKey = json.optString("licenseKey", "CLERK_VIP")
+                    val expiresAt = if (json.has("expiresAt") && !json.isNull("expiresAt")) {
+                        json.optLong("expiresAt")
+                    } else null
+
+                    // Persist credentials securely
+                    saveEncryptedString(context, PREF_TOKEN, token)
+                    saveEncryptedString(context, PREF_KEY, licenseKey)
+                    saveEncryptedString(context, PREF_ROLE, role)
+                    if (expiresAt != null) saveLong(context, PREF_EXPIRES, expiresAt)
+                    saveLong(context, PREF_LAST_VERIFIED, System.currentTimeMillis())
+
+                    val auth = AuthState.Authenticated(role, expiresAt, licenseKey)
+                    _authState.value = auth
+                    return@withContext ActivationResult.Success(role, expiresAt)
+                }
+
+                val code = json.optString("code", "ERROR_${response.code}")
+                val message = json.optString("error", "VIP Activation failed. Status: ${response.code}")
+
+                if (code == "DEVICE_BANNED" || code == "ACCOUNT_BANNED") {
+                    _authState.value = AuthState.Banned(json.optString("reason", message))
+                }
+
+                return@withContext ActivationResult.Failure(code, message)
+            }
+        } catch (e: Throwable) {
+            Log.e(TAG, "Clerk exchange request failed", e)
+            return@withContext ActivationResult.Failure("NETWORK_ERROR", e.message ?: "Failed connecting to authentication servers.")
+        }
+    }
+
+    /**
+     * Dispatches a 6-digit Email OTP via the Edge API & Clerk.
+     */
+    suspend fun sendOtp(context: Context, email: String): OtpSendResult = withContext(Dispatchers.IO) {
+        val trimmedEmail = email.trim().lowercase()
+        if (trimmedEmail.isEmpty() || !android.util.Patterns.EMAIL_ADDRESS.matcher(trimmedEmail).matches()) {
+            return@withContext OtpSendResult.Failure("INVALID_EMAIL", "Please enter a valid email address.")
+        }
+
+        val deviceId = getDeviceId(context)
+        val otpUrl = "https://${EdgeSecurityConfig.EDGE_HOSTNAME}/api/v1/auth/otp/send"
+
+        try {
+            val jsonPayload = JSONObject().apply {
+                put("email", trimmedEmail)
+                put("deviceId", deviceId)
+                put("deviceMeta", "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})")
+            }
+
+            val request = Request.Builder()
+                .url(otpUrl)
+                .post(jsonPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                val body = response.body.string()
+                val json = try { JSONObject(body) } catch (_: Throwable) { JSONObject() }
+
+                if (response.isSuccessful && json.optBoolean("success", false)) {
+                    val mode = json.optString("mode", "sign_up")
+                    val clerkFlowId = json.getString("clerkFlowId")
+                    val clientAuth = json.optString("clientAuth", "")
+                    val message = json.optString("message", "Verification code sent.")
+                    return@withContext OtpSendResult.Success(mode, clerkFlowId, clientAuth, message)
+                }
+
+                val code = json.optString("code", "ERROR_${response.code}")
+                val message = json.optString("error", "Failed to send verification code.")
+                return@withContext OtpSendResult.Failure(code, message)
+            }
+        } catch (e: Throwable) {
+            Log.e(TAG, "sendOtp failed", e)
+            return@withContext OtpSendResult.Failure("NETWORK_ERROR", e.message ?: "Network error connecting to authentication server.")
+        }
+    }
+
+    /**
+     * Verifies the 6-digit Email OTP, provisions the session, and binds this hardware device.
+     */
+    suspend fun verifyOtp(
+        context: Context,
+        email: String,
+        code: String,
+        mode: String,
+        clerkFlowId: String,
+        clientAuth: String
+    ): ActivationResult = withContext(Dispatchers.IO) {
+        val trimmedCode = code.trim()
+        if (trimmedCode.length < 6) {
+            return@withContext ActivationResult.Failure("INVALID_CODE", "Please enter the full 6-digit code.")
+        }
+
+        val deviceId = getDeviceId(context)
+        val verifyUrl = "https://${EdgeSecurityConfig.EDGE_HOSTNAME}/api/v1/auth/otp/verify"
+
+        try {
+            val jsonPayload = JSONObject().apply {
+                put("email", email.trim().lowercase())
+                put("code", trimmedCode)
+                put("deviceId", deviceId)
+                put("deviceMeta", "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})")
+                put("mode", mode)
+                put("clerkFlowId", clerkFlowId)
+                put("clientAuth", clientAuth)
+            }
+
+            val request = Request.Builder()
+                .url(verifyUrl)
+                .post(jsonPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                val body = response.body.string()
+                val json = try { JSONObject(body) } catch (_: Throwable) { JSONObject() }
+
+                if (response.isSuccessful && json.optBoolean("success", false)) {
+                    val token = json.getString("token")
+                    val role = json.optString("role", "vip")
+                    val licenseKey = json.optString("licenseKey", "CLERK_USER")
+                    val expiresAt = if (json.has("expiresAt") && !json.isNull("expiresAt")) {
+                        json.optLong("expiresAt")
+                    } else null
+
+                    saveEncryptedString(context, PREF_TOKEN, token)
+                    saveEncryptedString(context, PREF_KEY, licenseKey)
+                    saveEncryptedString(context, PREF_ROLE, role)
+                    if (expiresAt != null) saveLong(context, PREF_EXPIRES, expiresAt)
+                    saveLong(context, PREF_LAST_VERIFIED, System.currentTimeMillis())
+
+                    val auth = AuthState.Authenticated(role, expiresAt, licenseKey)
+                    _authState.value = auth
+                    return@withContext ActivationResult.Success(role, expiresAt)
+                }
+
+                val errCode = json.optString("code", "ERROR_${response.code}")
+                val message = json.optString("error", "Verification failed.")
+                return@withContext ActivationResult.Failure(errCode, message)
+            }
+        } catch (e: Throwable) {
+            Log.e(TAG, "verifyOtp failed", e)
+            return@withContext ActivationResult.Failure("NETWORK_ERROR", e.message ?: "Failed to contact authentication server.")
+        }
+    }
+
+    /**
      * Unbinds the current device and signs out.
      */
     suspend fun deactivate(context: Context): Boolean = withContext(Dispatchers.IO) {
@@ -367,6 +565,9 @@ object AuthManager {
 
     private fun saveEncryptedString(context: Context, key: String, value: String) {
         try {
+            if (key == PREF_TOKEN) {
+                cachedToken = value
+            }
             val enc = encrypt(value)
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
@@ -395,6 +596,7 @@ object AuthManager {
     }
 
     fun clearVault(context: Context) {
+        cachedToken = null
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .clear()

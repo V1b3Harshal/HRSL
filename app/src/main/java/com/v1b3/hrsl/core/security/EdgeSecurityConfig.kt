@@ -10,11 +10,11 @@ import java.util.concurrent.TimeUnit
  * and Cloudflare edge roots to defeat root-level system CA injection (JustTrustMe, Burp, Charles).
  */
 object EdgeSecurityConfig {
-    const val EDGE_HOSTNAME = "hrsl-edge-api.hraj1137.workers.dev"
+    const val EDGE_HOSTNAME = "backend.hprime.xyz"
 
     val certificatePinner: CertificatePinner = CertificatePinner.Builder()
-        // 1. Current Leaf SPKI (Expires Nov 2026)
-        .add(EDGE_HOSTNAME, "sha256/OPq6WqMSeaGLnNNmInOjw2eccPdP+gNKRehykwYiZqs=")
+        // 1. Current Leaf SPKI (Expires Dec 2026)
+        .add(EDGE_HOSTNAME, "sha256/N6zhT9VIea1CzDmnez2MsqbNspLGUeMCFNk7Z3vPQ00=")
         // 2. Google Trust Services WE1 Intermediate (Valid through Feb 2029)
         .add(EDGE_HOSTNAME, "sha256/kIdp6NNEd8wsugYyyIYFsi1ylMCED3hZbSR8ZFsa/A4=")
         // 3. GTS Root R4 Root Authority (Valid through Jan 2028)

@@ -30,7 +30,6 @@ object PluginLoader {
     private val json = Json { ignoreUnknownKeys = true }
     val loadedProviders = mutableStateListOf<MainAPI>()
     var selectedProvider by mutableStateOf<MainAPI?>(null)
-    private val activeDexBuffers = mutableListOf<ByteBuffer>()
     @Volatile
     private var isLoading = false
     private val lock = Any()
@@ -80,7 +79,6 @@ object PluginLoader {
                                 byteBuffer.put(dexBytes)
                                 byteBuffer.rewind()
                                 dexBuffers.add(byteBuffer)
-                                activeDexBuffers.add(byteBuffer)
                                 dexBytes.fill(0) // Wipe plaintext DEX bytes from Java heap immediately
                             }
                         }
@@ -134,17 +132,18 @@ object PluginLoader {
                     } catch (_: Throwable) {}
                 }
 
-                // Anti-frida-dexdump: Erase the entire DEX header prefix (magic `dex\n035\0`, checksum, SHA-1 signature)
+                // Anti-frida-dexdump: Erase the entire DEX header prefix (magic `dex\n035\0`, checksum, SHA-1 signature, size)
                 // in the backing direct buffer. Now that ART has fully initialized class structures and plugin definitions,
                 // zeroing the magic signature and checksum completely blinds memory dumpers (frida-dexdump, native memory scanners)
                 // while leaving runtime method execution untouched.
                 for (buf in dexBuffers) {
                     try {
-                        for (i in 0 until minOf(32, buf.capacity())) {
+                        for (i in 0 until minOf(40, buf.capacity())) {
                             buf.put(i, 0.toByte())
                         }
                     } catch (_: Throwable) {}
                 }
+                dexBuffers.clear()
             } catch (e: Throwable) {
                 Log.e(TAG, "Error loading in-memory plugin $name", e)
             }

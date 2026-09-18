@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit
 
 object EdgeCacheClient {
     private const val TAG = "EdgeCacheClient"
-    private const val EDGE_BASE = "https://hrsl-edge-api.hraj1137.workers.dev"
+    private val EDGE_BASE = "https://${EdgeSecurityConfig.EDGE_HOSTNAME}"
 
     private val httpClient = EdgeSecurityConfig.createPinnedClient(5, 10)
 
@@ -47,11 +47,22 @@ object EdgeCacheClient {
                 put("episode", episode)
             }.toString()
 
-            val req = Request.Builder()
+            val token = com.v1b3.hrsl.core.security.AuthManager.getSessionToken()
+            val deviceId = com.v1b3.hrsl.core.security.AuthManager.getDeviceId()
+
+            val reqBuilder = Request.Builder()
                 .url("$EDGE_BASE/api/v1/stream/resolve")
                 .post(payload.toRequestBody("application/json".toMediaType()))
                 .header("User-Agent", "HRSL-Next/1.0")
-                .build()
+
+            if (!token.isNullOrBlank()) {
+                reqBuilder.header("Authorization", "Bearer $token")
+            }
+            if (!deviceId.isNullOrBlank()) {
+                reqBuilder.header("X-Device-Id", deviceId)
+            }
+
+            val req = reqBuilder.build()
 
             val resp = httpClient.newCall(req).execute()
             if (resp.isSuccessful) {
@@ -121,14 +132,25 @@ object EdgeCacheClient {
             val now = System.currentTimeMillis()
             val signature = HrslNative.signWorkerRequest(payload, now)
 
-            val req = Request.Builder()
+            val token = com.v1b3.hrsl.core.security.AuthManager.getSessionToken()
+            val deviceId = com.v1b3.hrsl.core.security.AuthManager.getDeviceId()
+
+            val reqBuilder = Request.Builder()
                 .url("$EDGE_BASE/api/v1/stream/seed")
                 .post(payload.toRequestBody("application/json".toMediaType()))
                 .header("Content-Type", "application/json")
                 .header("User-Agent", "HRSL-Next/1.0")
                 .header("X-App-Timestamp", now.toString())
                 .header("X-App-Signature", signature)
-                .build()
+
+            if (!token.isNullOrBlank()) {
+                reqBuilder.header("Authorization", "Bearer $token")
+            }
+            if (!deviceId.isNullOrBlank()) {
+                reqBuilder.header("X-Device-Id", deviceId)
+            }
+
+            val req = reqBuilder.build()
 
             val resp = httpClient.newCall(req).execute()
             if (resp.isSuccessful) {

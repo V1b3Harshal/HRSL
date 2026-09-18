@@ -1,5 +1,6 @@
 package com.v1b3.hrsl
 
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Bundle
@@ -58,6 +59,7 @@ class MainActivity : AppCompatActivity() {
 
         // Initialize Edge Authentication Manager
         AuthManager.init(this)
+        handleAuthDeepLink(intent)
 
         setContent {
             HRSLTheme {
@@ -284,6 +286,7 @@ class MainActivity : AppCompatActivity() {
                                                     // Instant Start: the millisecond the first reliable CDN stream resolves, start playback immediately
                                                     val isReliableCdn = stream.url.contains("cloudflarestorage.com", ignoreCase = true) ||
                                                                         stream.url.contains("workers.dev", ignoreCase = true) ||
+                                                        stream.url.contains("hprime.xyz", ignoreCase = true) ||
                                                                         stream.url.contains(".m3u8", ignoreCase = true) ||
                                                                         stream.url.contains("hakunaymatata.com", ignoreCase = true) ||
                                                                         stream.url.contains(".mpd", ignoreCase = true) ||
@@ -385,4 +388,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAuthDeepLink(intent)
+    }
+
+    private fun handleAuthDeepLink(intent: Intent?) {
+        val uri = intent?.data ?: return
+        if (uri.scheme == "hrsl" && uri.host == "auth-callback") {
+            val token = uri.getQueryParameter("__clerk_token")
+                ?: uri.getQueryParameter("__clerk_ticket")
+                ?: uri.getQueryParameter("token")
+                ?: uri.getQueryParameter("session_token")
+                ?: uri.getQueryParameter("ticket")
+            val referral = uri.getQueryParameter("ref")
+            if (!token.isNullOrBlank()) {
+                lifecycleScope.launch {
+                    val res = AuthManager.exchangeClerk(this@MainActivity, token, referral)
+                    if (res is AuthManager.ActivationResult.Success) {
+                        withContext(Dispatchers.IO) {
+                            PluginLoader.loadAll(this@MainActivity)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
