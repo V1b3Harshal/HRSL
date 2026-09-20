@@ -286,7 +286,7 @@ fun HomeScreen(
                                         Spacer(modifier = Modifier.width(6.dp))
                                     }
                                     Text(
-                                        text = opt,
+                                        text = if (opt == "All") "All" else com.v1b3.hrsl.core.providers.ProviderRegistry.getDisplayName(opt),
                                         fontSize = 12.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                         color = if (isSelected) Color.White else Color.LightGray
@@ -516,7 +516,7 @@ fun ProviderCatalogSectionBlock(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = block.providerName.uppercase(),
+                    text = com.v1b3.hrsl.core.providers.ProviderRegistry.getDisplayName(block.providerName).uppercase(),
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Black,
                         letterSpacing = 1.2.sp
