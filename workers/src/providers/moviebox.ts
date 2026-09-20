@@ -203,18 +203,18 @@ export class MovieBoxService {
     // 2. Fall back to proxyManager pool
     if (candidates.length === 0) {
       const proxies = await this.proxyManager.getProxies(this.d1kv, this.kv);
-      candidates = proxies.slice(0, 3);
+      candidates = proxies.slice(0, 2);
     }
 
-    // Try the candidates with a 2.5s timeout each
-    for (const proxy of candidates.slice(0, 3)) {
+    // Try the candidates with a 1.5s timeout each
+    for (const proxy of candidates.slice(0, 2)) {
       try {
         const resp = await fetchViaProxy(proxy, {
           method,
           url,
           headers,
           body,
-          timeoutMs: 2500,
+          timeoutMs: 1500,
         });
 
         if (resp.status === 200) {

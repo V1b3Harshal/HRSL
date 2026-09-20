@@ -22,7 +22,7 @@ object EdgeCacheClient {
     private const val TAG = "EdgeCacheClient"
     private val EDGE_BASE = "https://${EdgeSecurityConfig.EDGE_HOSTNAME}"
 
-    private val httpClient = EdgeSecurityConfig.createPinnedClient(5, 10)
+    private val httpClient = EdgeSecurityConfig.createPinnedClient(8, 25)
 
     private val json = Json {
         ignoreUnknownKeys = true
