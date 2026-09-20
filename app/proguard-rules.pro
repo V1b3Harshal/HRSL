@@ -1,4 +1,9 @@
--dontoptimize
+# Advanced R8 Multi-Pass Bytecode Optimization & Anti-Decompiler Stripping
+-optimizationpasses 5
+-allowaccessmodification
+-repackageclasses ''
+-renamesourcefileattribute ''
+-keepattributes !SourceFile,!LineNumberTable,!LocalVariableTable,!LocalVariableTypeTable,!MethodParameters
 
 # Native JNI entrypoints (HrslNative)
 -keepclasseswithmembernames class * {
