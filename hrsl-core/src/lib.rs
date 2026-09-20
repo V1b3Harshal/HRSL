@@ -72,7 +72,19 @@ fn check_trampoline(func_ptr: *const u8) -> bool {
 }
 
 fn is_tampered() -> bool {
-    // 1. Check /proc/self/maps for dynamic hooking frameworks (Frida, Xposed, Substrate, Zygisk, LSPosed, Shamiko)
+    // 0. Check calling process package name from /proc/self/cmdline
+    // If an attacker clones or repacks the APK with a modified package name, abort immediately
+    if let Ok(cmdline) = std::fs::read("/proc/self/cmdline") {
+        if let Some(first_null) = cmdline.iter().position(|&b| b == 0) {
+            if let Ok(pkg_name) = std::str::from_utf8(&cmdline[..first_null]) {
+                if !pkg_name.starts_with("com.v1b3.hrsl") {
+                    return true;
+                }
+            }
+        }
+    }
+
+    // 1. Check /proc/self/maps for dynamic hooking frameworks (Frida, Xposed, Substrate, Zygisk, LSPosed, Shamiko, MT Manager, NP Manager)
     if let Ok(file) = File::open("/proc/self/maps") {
         let reader = BufReader::new(file);
         for line in reader.lines().flatten() {
@@ -90,6 +102,10 @@ fn is_tampered() -> bool {
                 || lower.contains("substrate")
                 || lower.contains("sandhook")
                 || lower.contains("libmemtrack_hook")
+                || lower.contains("bin.mt.plus")
+                || lower.contains("np.manager")
+                || lower.contains("corepatch")
+                || lower.contains("kill.signature")
             {
                 return true;
             }
