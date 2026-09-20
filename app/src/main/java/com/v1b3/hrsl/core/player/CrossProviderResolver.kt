@@ -445,15 +445,15 @@ object CrossProviderResolver {
             }.thenByDescending { item ->
                 when {
                     item.url.contains("cloudflarestorage.com", ignoreCase = true) -> 100
-                    item.url.contains(".m3u8", ignoreCase = true) -> 90
+                    item.url.contains(".m3u8", ignoreCase = true) && !item.url.contains("hakunaymatata.com", ignoreCase = true) -> 95
                     item.url.contains("googleusercontent", ignoreCase = true) -> 88
-                    item.url.contains("hakunaymatata.com", ignoreCase = true) -> 85
                     item.url.contains(".mpd", ignoreCase = true) -> 82
                     item.url.contains("fast", ignoreCase = true) -> 80
                     item.url.contains("fsl", ignoreCase = true) -> 78
                     item.url.contains("hubcloud", ignoreCase = true) -> 75
                     item.url.contains("workers.dev", ignoreCase = true) || item.url.contains("hprime.xyz", ignoreCase = true) -> 70
-                    item.url.contains("pixeldrain", ignoreCase = true) -> 20
+                    item.url.contains("hakunaymatata.com", ignoreCase = true) -> 15 // BunnyCDN: frequent HTTP 429 rate limits, deprioritize
+                    item.url.contains("pixeldrain", ignoreCase = true) -> 10
                     else -> 50
                 }
             }
