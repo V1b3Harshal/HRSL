@@ -57,12 +57,13 @@ object RecipeExecutor {
         if (!com.v1b3.hrsl.core.providers.ProviderRegistry.isEdgeRecipeSupported(targetProvider)) {
             return@withContext null
         }
-        val isMobileCnc = targetProvider.endsWith("m") || targetProvider.contains("mobile")
-        val isDesktopCnc = targetProvider.contains("cnc") || targetProvider.contains("netmirror") ||
-                           targetProvider == "netflix" || targetProvider == "prime" || targetProvider == "hotstar" || targetProvider == "disney"
+        val isMobileCnc = targetProvider.endsWith("m") || targetProvider.contains("mobile") || targetProvider.contains("velvetm") || targetProvider.contains("cobaltm") || targetProvider.contains("solarism") || targetProvider.contains("fablem")
+        val isDesktopCnc = targetProvider.contains("cnc") || targetProvider.contains("netmirror") || targetProvider.contains("velvet") || targetProvider.contains("cobalt") || targetProvider.contains("solaris") || targetProvider.contains("fable")
         val edgeProvider = when {
             isMobileCnc -> "cncverse_mobile"
             isDesktopCnc -> "cncverse"
+            targetProvider.contains("atlas") -> "moviebox"
+            targetProvider.contains("tarang") -> "moviebox_in"
             else -> targetProvider
         }
         try {
