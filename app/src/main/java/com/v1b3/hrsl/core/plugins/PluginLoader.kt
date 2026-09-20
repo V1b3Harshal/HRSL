@@ -130,6 +130,12 @@ object PluginLoader {
                         isDialogShowingField.isAccessible = true
                         isDialogShowingField.setBoolean(null, true)
                     } catch (_: Throwable) {}
+                    try {
+                        val dmClass2 = loader.loadClass("com.cncverse.donation.DonationManager")
+                        val cooldownField = dmClass2.getDeclaredField("cooldownHours")
+                        cooldownField.isAccessible = true
+                        cooldownField.setInt(null, Int.MAX_VALUE)
+                    } catch (_: Throwable) {}
                 }
 
                 // Anti-frida-dexdump: Erase the entire DEX header prefix (magic `dex\n035\0`, checksum, SHA-1 signature, size)

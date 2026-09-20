@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">backend.hprime.xyz</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <!-- Trust strictly verified system CA certificates; reject user-installed MITM certs -->

@@ -284,16 +284,103 @@ authRouter.post('/deactivate', async (c) => {
   return c.json({ success: true, message: 'Device unbound successfully' });
 });
 
-// Helper to normalize Gmail addresses (strips dots and +aliases)
-function normalizeEmail(email: string): string {
-  let [user, domain] = email.trim().toLowerCase().split('@');
-  if (!domain) return email.trim().toLowerCase();
-  if (domain === 'gmail.com' || domain === 'googlemail.com') {
-    user = user.replace(/\./g, '');
-    user = user.split('+')[0];
-    return `${user}@gmail.com`;
+// Strict validator & canonicalizer for authentic Google Gmail accounts.
+// Rejects dot tricks, plus aliases, invalid lengths, and non-Gmail domains.
+export interface GmailValidationResult {
+  valid: boolean;
+  normalized: string;
+  error?: string;
+}
+
+export function validateAndNormalizeGmail(rawEmail: string): GmailValidationResult {
+  const trimmed = (rawEmail || '').trim().toLowerCase();
+  if (!trimmed) {
+    return { valid: false, normalized: '', error: 'Email address is required.' };
   }
-  return `${user}@${domain}`;
+
+  const parts = trimmed.split('@');
+  if (parts.length !== 2) {
+    return { valid: false, normalized: '', error: 'Invalid email address format.' };
+  }
+
+  const [username, domain] = parts;
+
+  // 1. Strict Domain Check: ONLY authentic Google Gmail allowed
+  if (domain !== 'gmail.com' && domain !== 'googlemail.com') {
+    return {
+      valid: false,
+      normalized: '',
+      error: 'Only authentic Google Gmail accounts (@gmail.com) are permitted. Other email providers are not supported.',
+    };
+  }
+
+  // 2. Reject any '+' alias trick (e.g. user+1@gmail.com)
+  if (username.includes('+')) {
+    return {
+      valid: false,
+      normalized: '',
+      error: 'Gmail plus-aliases (+tag) are not permitted. Please enter your authentic Gmail without "+".',
+    };
+  }
+
+  // 3. Reject consecutive dots (e.g. user..name@gmail.com)
+  if (username.includes('..')) {
+    return {
+      valid: false,
+      normalized: '',
+      error: 'Invalid Gmail address: consecutive dots are not allowed.',
+    };
+  }
+
+  // 4. Reject starting or ending with a dot
+  if (username.startsWith('.') || username.endsWith('.')) {
+    return {
+      valid: false,
+      normalized: '',
+      error: 'Invalid Gmail address: username cannot begin or end with a dot.',
+    };
+  }
+
+  // 5. Enforce valid Gmail username characters (letters, numbers, single dots only)
+  if (!/^[a-z0-9.]+$/.test(username)) {
+    return {
+      valid: false,
+      normalized: '',
+      error: 'Invalid Gmail address: only letters, numbers, and periods are permitted.',
+    };
+  }
+
+  // 6. Enforce authentic Gmail username length (Google requires 6 to 30 chars without dots)
+  const strippedUsername = username.replace(/\./g, '');
+  if (strippedUsername.length < 6 || strippedUsername.length > 30) {
+    return {
+      valid: false,
+      normalized: '',
+      error: 'Authentic Gmail usernames must be between 6 and 30 characters.',
+    };
+  }
+
+  // 7. Detect deliberate dot-trick abuse (e.g. j.o.h.n.d.o.e or multiple single-character dot splits)
+  const dotCount = (username.match(/\./g) || []).length;
+  const hasSingleCharDotSegments = /(?:^|\.)[a-z0-9](?:\.|$)/.test(username);
+  if (dotCount > 2 || (dotCount >= 2 && hasSingleCharDotSegments)) {
+    return {
+      valid: false,
+      normalized: '',
+      error: 'Tricked Gmail addresses with dot patterns are not permitted. Please enter your authentic Gmail address.',
+    };
+  }
+
+  // 8. Always canonicalize to the dot-free canonical Gmail address
+  // Ensures john.doe@gmail.com and johndoe@gmail.com bind to the exact same account
+  const canonical = `${strippedUsername}@gmail.com`;
+  return { valid: true, normalized: canonical };
+}
+
+// Backward-compatible helper that returns canonicalized Gmail address
+function normalizeEmail(email: string): string {
+  const res = validateAndNormalizeGmail(email);
+  return res.valid ? res.normalized : email.trim().toLowerCase();
 }
 
 // Known disposable / temporary email domains and services
@@ -437,8 +524,16 @@ authRouter.post('/clerk-exchange', async (c) => {
     return c.json({ success: false, code: 'NO_EMAIL', error: 'No verified email address found on this account' }, 400);
   }
 
-  // 4. Normalize email
-  const normalizedEmail = normalizeEmail(userEmail);
+  // 4. Validate and normalize authentic Gmail
+  const validation = validateAndNormalizeGmail(userEmail);
+  if (!validation.valid) {
+    return c.json({
+      success: false,
+      code: 'GMAIL_REQUIRED',
+      error: validation.error || 'Only authentic Google Gmail accounts (@gmail.com) are permitted.',
+    }, 403);
+  }
+  const normalizedEmail = validation.normalized;
   const userKey = `CLERK-${clerkUserId}`;
   const now = Date.now();
 
@@ -701,20 +796,16 @@ authRouter.post('/otp/send', async (c) => {
     return c.json({ success: false, code: 'MISSING_FIELDS', error: 'Email and device identifier are required' }, 400);
   }
 
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!emailRegex.test(rawEmail)) {
-    return c.json({ success: false, code: 'INVALID_EMAIL', error: 'Please enter a valid email address' }, 400);
-  }
-
-  if (isDisposableEmail(rawEmail)) {
+  const validation = validateAndNormalizeGmail(rawEmail);
+  if (!validation.valid) {
     return c.json({
       success: false,
-      code: 'DISPOSABLE_EMAIL_NOT_ALLOWED',
-      error: 'Temporary and disposable email addresses are not permitted. Please use a permanent email address (e.g., Gmail, Outlook, Yahoo).',
+      code: 'INVALID_GMAIL',
+      error: validation.error || 'Only authentic Google Gmail accounts (@gmail.com) are permitted.',
     }, 400);
   }
 
-  const normalizedEmail = normalizeEmail(rawEmail);
+  const normalizedEmail = validation.normalized;
 
   // 1. Check system toggles & maintenance mode
   const sysConfig = await c.env.DB.prepare(
@@ -1027,7 +1118,16 @@ authRouter.post('/otp/verify', async (c) => {
     return c.json({ success: false, code: 'MISSING_FIELDS', error: 'Email, code, deviceId, and clerkFlowId are required' }, 400);
   }
 
-  const normalizedEmail = normalizeEmail(rawEmail);
+  const validation = validateAndNormalizeGmail(rawEmail);
+  if (!validation.valid) {
+    return c.json({
+      success: false,
+      code: 'INVALID_GMAIL',
+      error: validation.error || 'Only authentic Google Gmail accounts (@gmail.com) are permitted.',
+    }, 400);
+  }
+
+  const normalizedEmail = validation.normalized;
 
   // 1. Brute-Force Lockout Protection (Max 3 failed attempts per 10 minutes)
   const failCheck = await getFailedAttempts(c.env.DB, `otp:${normalizedEmail}`);

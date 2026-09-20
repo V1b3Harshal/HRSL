@@ -98,7 +98,8 @@ async function verifyTitleHelper(
   if (d1kv) {
     try {
       const blocked = await d1kv.get(blockKey, 'json');
-      if (blocked) {
+      // Only enforce blocklist if title or clean string actually matches adult regex
+      if (blocked && (ADULT_REGEX.test(clean) || ADULT_REGEX.test(title))) {
         return { legit: false, blocked: true, cached: true };
       }
 
@@ -110,7 +111,7 @@ async function verifyTitleHelper(
   } else if (kv) {
     try {
       const blocked = await kv.get(blockKey, 'json');
-      if (blocked) {
+      if (blocked && (ADULT_REGEX.test(clean) || ADULT_REGEX.test(title))) {
         return { legit: false, blocked: true, cached: true };
       }
 
@@ -139,9 +140,12 @@ async function verifyTitleHelper(
         });
       } catch {}
     }
+    return { ...result, cached: false };
   }
 
-  return { ...result, cached: false };
+  // If IMDb query doesn't find the title, but title is NOT adult, default to legit: true
+  // so normal international / regional titles are never blocked by edge!
+  return { legit: true, cached: false };
 }
 
 /**
@@ -197,12 +201,18 @@ imdbRouter.post('/report-blocked', async (c) => {
     return c.json({ error: 'Missing title' }, 400);
   }
 
+  const clean = title.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').trim();
+
+  // Safety filter: Only block if the title actually matches the adult regex
+  if (!ADULT_REGEX.test(title) && !ADULT_REGEX.test(clean)) {
+    return c.json({ success: true, title: clean, learned: false, ignored: true });
+  }
+
   const reason = body.reason || 'client_reported';
   if (reason === 'unverified_batch_drop') {
     return c.json({ success: true, title, learned: false, ignored: true });
   }
 
-  const clean = title.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').trim();
   const blockKey = `blocklist:${clean}`;
 
   const payload = JSON.stringify({

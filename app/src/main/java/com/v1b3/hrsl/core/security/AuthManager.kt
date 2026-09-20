@@ -356,12 +356,47 @@ object AuthManager {
     }
 
     /**
+     * Validates authentic Google Gmail accounts and rejects dot tricks or plus-aliases.
+     */
+    fun validateGmail(email: String): String? {
+        val trimmed = email.trim().lowercase()
+        if (trimmed.isBlank()) return "Please enter your Gmail address."
+        val parts = trimmed.split("@")
+        if (parts.size != 2) return "Invalid email address format."
+        val username = parts[0]
+        val domain = parts[1]
+        if (domain != "gmail.com" && domain != "googlemail.com") {
+            return "Only authentic Google Gmail accounts (@gmail.com) are permitted."
+        }
+        if (username.contains("+")) {
+            return "Gmail plus-aliases (+tag) are not permitted. Please enter your authentic Gmail without '+'."
+        }
+        if (username.contains("..") || username.startsWith(".") || username.endsWith(".")) {
+            return "Invalid Gmail address: dots cannot be consecutive or at the edges."
+        }
+        if (!Regex("^[a-z0-9.]+$").matches(username)) {
+            return "Gmail usernames can only contain letters, numbers, and periods."
+        }
+        val stripped = username.replace(".", "")
+        if (stripped.length < 6 || stripped.length > 30) {
+            return "Authentic Gmail usernames must be between 6 and 30 characters."
+        }
+        val dotCount = username.count { it == '.' }
+        val hasSingleCharSegments = Regex("(?:^|\\.)[a-z0-9](?:\\.|$)").containsMatchIn(username)
+        if (dotCount > 2 || (dotCount >= 2 && hasSingleCharSegments)) {
+            return "Tricked Gmail addresses with dot patterns are not permitted. Please enter your authentic Gmail address."
+        }
+        return null
+    }
+
+    /**
      * Dispatches a 6-digit Email OTP via the Edge API & Clerk.
      */
     suspend fun sendOtp(context: Context, email: String): OtpSendResult = withContext(Dispatchers.IO) {
         val trimmedEmail = email.trim().lowercase()
-        if (trimmedEmail.isEmpty() || !android.util.Patterns.EMAIL_ADDRESS.matcher(trimmedEmail).matches()) {
-            return@withContext OtpSendResult.Failure("INVALID_EMAIL", "Please enter a valid email address.")
+        val err = validateGmail(trimmedEmail)
+        if (err != null) {
+            return@withContext OtpSendResult.Failure("INVALID_GMAIL", err)
         }
 
         val deviceId = getDeviceId(context)

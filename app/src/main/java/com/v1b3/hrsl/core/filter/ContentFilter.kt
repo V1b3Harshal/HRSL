@@ -8,7 +8,6 @@ object ContentFilter {
     // Strict regex matching unmonitored adult platforms, B-grade erotica, and explicit scraper tags
     private val ADULT_PATTERN = Regex(
         "(?i)\\b(" +
-        "18\\s*\\+|" +
         "18\\s*plus|" +
         "xxx|" +
         "porn\\w*|" +
@@ -27,22 +26,20 @@ object ContentFilter {
         "erotic\\s*romance|" +
         "adult\\s*romance|" +
         "chikooflix|" +
-        "boon|" +
+        "desipapa|" +
         "neonx|" +
         "uncensored\\s*(?:adult|video|episodes?)|" +
         "desi\\s*bhabhi|" +
         "bhabhi|" +
-        "aunty|" +
-        "sexy?\\s*(?:video|clip|scene|movie)?|" +
+        "(?:sex|sexy)\\s*(?:video|clip|scene|movie)|" +
         "hot\\s*scenes?|" +
         "bold\\s*scenes?|" +
-        "unrated\\s*(?:version|edition|scenes?)|" +
         "leaked\\s*(?:video|mms)|" +
         "mms|" +
         "webcam|" +
-        "nude|" +
-        "naked|" +
-        "strip\\s*(?:club|show|tease)?|" +
+        "nude\\s*(?:video|clip|scene|photo|pic)?|" +
+        "naked\\s*(?:video|clip|scene)|" +
+        "strip\\s*(?:tease|show)|" +
         "escort|" +
         "call\\s*girl|" +
         "gupchup|" +
@@ -53,36 +50,22 @@ object ContentFilter {
         ")\\b"
     )
 
-    private val BLOCKED_SECTIONS = Regex("(?i)\\b(18\\+|adult|erotica?|hot\\s*movies|hot\\s*web|hot\\s*romance|erotic\\s*romance|uncensored)\\b")
+    private val BLOCKED_SECTIONS = Regex("(?i)\\b(erotica?|hot\\s*movies|hot\\s*web|hot\\s*romance|erotic\\s*romance|adult\\s*romance)\\b")
 
     fun isAdultOrBlockedTitle(title: String): Boolean = ADULT_PATTERN.containsMatchIn(title)
 
     /**
      * Checks if an item is a legitimate film or TV show.
      * CNCVerse providers (Netflix, Prime, Hotstar, Disney, Marvel) are already 100% verified and pass immediately.
-     * Unmonitored scrapers (MovieBox, MovieBoxIN) are strictly filtered.
+     * Unmonitored scrapers (MovieBox, MovieBoxIN) are filtered for adult/erotica content and missing posters.
      */
     fun isLegit(item: SearchResponse, providerName: String): Boolean {
         // CNCVerse providers only carry verified OTT content
         if (isCncVerseProvider(providerName)) {
             return true
         }
-        // Strictly require valid poster image (scrapers often have missing/broken covers)
+        // Require valid poster image (scrapers often have missing/broken covers)
         if (item.posterUrl.isNullOrBlank()) {
-            return false
-        }
-
-        // Strictly require valid Movie or TV series category
-        val validTypes = setOf(
-            TvType.Movie,
-            TvType.TvSeries,
-            TvType.AnimeMovie,
-            TvType.Cartoon,
-            TvType.Anime,
-            TvType.AsianDrama,
-            TvType.Documentary
-        )
-        if (item.type != null && !validTypes.contains(item.type)) {
             return false
         }
 
@@ -90,29 +73,30 @@ object ContentFilter {
         val url = item.url
         val poster = item.posterUrl ?: ""
 
-        if (ADULT_PATTERN.containsMatchIn(name)) return false
+        if (isAdultOrBlockedTitle(name)) return false
         if (ADULT_PATTERN.containsMatchIn(url) || ADULT_PATTERN.containsMatchIn(poster)) return false
 
         return true
     }
+
     /**
      * Validates full media details from MovieBox / MovieBoxIN.
+     * Ensures actual adult platforms and explicit erotica tags are blocked,
+     * while mainstream movies with standard certificate ratings (18+, Adult) or
+     * regular synopsis plots are never falsely blocked.
      */
     fun isLegitLoadResponse(resp: com.lagradost.cloudstream3.LoadResponse, providerName: String): Boolean {
         if (isCncVerseProvider(providerName)) return true
 
-        // Check title
-        if (ADULT_PATTERN.containsMatchIn(resp.name)) return false
+        // Check title against adult pattern
+        if (isAdultOrBlockedTitle(resp.name)) return false
 
-        // Check tags (e.g. "Hot Romance", "18+", "Erotica")
+        // Check tags for explicit adult/erotica scraper tags (do not block general age ratings like 18+ or Adult)
         val tags = resp.tags.orEmpty()
-        if (tags.any { ADULT_PATTERN.containsMatchIn(it) || BLOCKED_SECTIONS.containsMatchIn(it) }) {
+        val explicitAdultTags = Regex("(?i)\\b(erotica|erotic\\s*romance|adult\\s*romance|softcore|porn|xxx|nsfw|hentai|jav|ullu|kooku|primeplay|fliz|hot\\s*web\\s*series|hot\\s*shots)\\b")
+        if (tags.any { explicitAdultTags.containsMatchIn(it) }) {
             return false
         }
-
-        // Check plot summary
-        val plot = resp.plot.orEmpty()
-        if (ADULT_PATTERN.containsMatchIn(plot)) return false
 
         return true
     }
@@ -143,18 +127,30 @@ object ContentFilter {
      * Reduces network load, prevents timeouts, and focuses on high-value rails.
      */
     fun curateCategories(pages: List<com.lagradost.cloudstream3.MainPageData>, providerName: String): List<com.lagradost.cloudstream3.MainPageData> {
-        if (!providerName.contains("MovieBox", ignoreCase = true) || pages.size <= 10) {
+        if (!providerName.contains("MovieBox", ignoreCase = true)) {
             return pages
+        }
+
+        // Filter out adult / blocked sections
+        val cleanPages = pages.filter { isLegitSection(it.name, providerName) }
+        if (cleanPages.size <= 12) {
+            return cleanPages
         }
 
         val curated = mutableListOf<com.lagradost.cloudstream3.MainPageData>()
         for (targetName in MOVIEBOX_CURATED_CATEGORIES) {
-            val match = pages.firstOrNull { it.name.equals(targetName, ignoreCase = true) }
+            val match = cleanPages.firstOrNull { it.name.equals(targetName, ignoreCase = true) || it.name.contains(targetName, ignoreCase = true) }
             if (match != null && !curated.any { it.name.equals(match.name, ignoreCase = true) }) {
                 curated.add(match)
             }
         }
-        return if (curated.isNotEmpty()) curated else pages.take(8)
+        for (p in cleanPages) {
+            if (curated.size >= 12) break
+            if (!curated.any { it.name.equals(p.name, ignoreCase = true) }) {
+                curated.add(p)
+            }
+        }
+        return if (curated.isNotEmpty()) curated else cleanPages.take(10)
     }
 
     /**
@@ -188,7 +184,7 @@ object ContentFilter {
     fun deduplicateAndPruneSections(
         sections: List<HomePageList>,
         providerName: String,
-        minItemsPerSection: Int = 4
+        minItemsPerSection: Int = 2
     ): List<HomePageList> {
         val seenTitles = mutableSetOf<String>()
         val seenSectionNames = mutableSetOf<String>()
@@ -257,14 +253,6 @@ object ContentFilter {
     }
 
     private fun isCncVerseProvider(providerName: String): Boolean {
-        return providerName.contains("Netflix", ignoreCase = true) ||
-                providerName.contains("Prime", ignoreCase = true) ||
-                providerName.contains("Hotstar", ignoreCase = true) ||
-                providerName.contains("Disney", ignoreCase = true) ||
-                providerName.contains("Marvel", ignoreCase = true) ||
-                providerName.contains("Star Wars", ignoreCase = true) ||
-                providerName.contains("Pixar", ignoreCase = true) ||
-                providerName.contains("4K HDHUB", ignoreCase = true) ||
-                providerName.contains("FourKHDHub", ignoreCase = true)
+        return com.v1b3.hrsl.core.providers.ProviderRegistry.isOttBypassFilter(providerName)
     }
 }

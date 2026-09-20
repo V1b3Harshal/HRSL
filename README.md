@@ -50,7 +50,7 @@ flowchart TD
 * **Aspect Ratio & Audio/Subtitle Dialogs:** Built-in dynamic aspect scaling (Fit, Zoom, Stretch), multi-audio track switcher, embedded subtitle selector, and online subtitle integration (OpenSubtitles / Subsource).
 
 ### 2. Cross-Provider Resolution & Failover (`CrossProviderResolver`)
-* **Unified Multi-Server Catalogs:** Aggregates streams from **4K HDHUB**, **CNCVerse** (Netflix, Prime Video, Hotstar, Disney+), and **MovieBox / MovieBoxIN**.
+* **Unified Multi-Server Catalogs:** Aggregates streams from **4K HDHUB**, **CNCVerse** (Netflix, Prime Video, Hotstar, Disney+), **Piratexplay** (Anime, Cartoons, Series), and **MovieBox / MovieBoxIN**.
 * **Instantaneous In-Memory Cache:** 0 ms latency when switching servers in the **STREAMING SERVERS** rail via thread-safe discovery and `LoadResponse` memory caches.
 * **Seamless Auto-Failover:** If a primary CDN link encounters an HTTP 403, 404, or network timeout, the player queries alternative providers in the background, hot-swapping streams without interrupting the playback session.
 * **Bidirectional Provider State Synchronization:**

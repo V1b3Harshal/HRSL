@@ -53,9 +53,21 @@ object RecipeExecutor {
         season: Int = 0,
         episode: Int = 0
     ): PipelineRecipe? = withContext(Dispatchers.IO) {
+        val targetProvider = provider.lowercase().trim()
+        if (!com.v1b3.hrsl.core.providers.ProviderRegistry.isEdgeRecipeSupported(targetProvider)) {
+            return@withContext null
+        }
+        val isMobileCnc = targetProvider.endsWith("m") || targetProvider.contains("mobile")
+        val isDesktopCnc = targetProvider.contains("cnc") || targetProvider.contains("netmirror") ||
+                           targetProvider == "netflix" || targetProvider == "prime" || targetProvider == "hotstar" || targetProvider == "disney"
+        val edgeProvider = when {
+            isMobileCnc -> "cncverse_mobile"
+            isDesktopCnc -> "cncverse"
+            else -> targetProvider
+        }
         try {
             val payload = buildJsonObject {
-                put("provider", provider.lowercase().trim())
+                put("provider", edgeProvider)
                 put("id", id)
                 put("season", season)
                 put("episode", episode)

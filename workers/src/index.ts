@@ -108,7 +108,6 @@ const requireSessionToken = async (c: Context<{ Bindings: Bindings }>, next: Nex
 app.use('/api/v1/stream/*', requireSessionToken);
 app.use('/api/v1/pipeline/*', requireSessionToken);
 app.use('/api/v1/feed/*', requireSessionToken);
-app.use('/api/v1/imdb/*', requireSessionToken);
 
 // Optional API Secret check for unauthenticated routes
 app.use('/api/*', async (c, next) => {

@@ -118,7 +118,9 @@ fun SearchScreen(
                         }
                     }.awaitAll()
                 }
-                val distinct = searchResults.flatten().distinctBy { "${it.providerName}:${it.item.url}" }
+                val distinct = searchResults.flatten()
+                    .distinctBy { "${it.providerName}:${it.item.url}" }
+                    .sortedBy { com.v1b3.hrsl.core.providers.ProviderRegistry.getRank(it.providerName) }
                 results = distinct
                 if (distinct.isNotEmpty()) {
                     addHistory(trimmed)

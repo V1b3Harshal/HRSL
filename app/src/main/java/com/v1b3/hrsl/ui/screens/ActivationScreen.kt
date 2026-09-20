@@ -127,7 +127,7 @@ fun ActivationScreen(
             if (step == 0) {
                 // --- Step 0: Enter Email Address ---
                 Text(
-                    text = "Enter your email to sign in or create an account. A 6-digit security code will be sent to your inbox.",
+                    text = "Enter your authentic Google Gmail account (@gmail.com). A 6-digit security code will be sent to your Gmail inbox.",
                     style = MaterialTheme.typography.bodyMedium.copy(
                         color = TextSecondary,
                         textAlign = TextAlign.Center,
@@ -150,8 +150,8 @@ fun ActivationScreen(
                             tint = if (email.isNotBlank()) CrimsonRed else TextSecondary
                         )
                     },
-                    label = { Text("Email Address", color = TextSecondary) },
-                    placeholder = { Text("name@example.com", color = TextSecondary.copy(alpha = 0.5f)) },
+                    label = { Text("Google Gmail (@gmail.com)", color = TextSecondary) },
+                    placeholder = { Text("yourname@gmail.com", color = TextSecondary.copy(alpha = 0.5f)) },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(
                         color = TextPrimary
                     ),
@@ -162,6 +162,11 @@ fun ActivationScreen(
                     keyboardActions = KeyboardActions(
                         onSend = {
                             if (email.isNotBlank() && !isLoading) {
+                                val validationErr = AuthManager.validateGmail(email)
+                                if (validationErr != null) {
+                                    errorMessage = validationErr
+                                    return@KeyboardActions
+                                }
                                 keyboardController?.hide()
                                 isLoading = true
                                 errorMessage = null
@@ -197,8 +202,9 @@ fun ActivationScreen(
 
                 Button(
                     onClick = {
-                        if (email.isBlank()) {
-                            errorMessage = "Please enter your email address."
+                        val validationErr = AuthManager.validateGmail(email)
+                        if (validationErr != null) {
+                            errorMessage = validationErr
                             return@Button
                         }
                         if (resendCooldown > 0) {

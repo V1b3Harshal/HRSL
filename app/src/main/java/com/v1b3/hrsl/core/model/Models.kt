@@ -58,6 +58,12 @@ data class StreamItem(
     val headers: Map<String, String> = emptyMap(),
     val provider: String = ""
 )
+@Serializable
+data class SubtitleTrackItem(
+    val lang: String,
+    val url: String,
+    val headers: Map<String, String> = emptyMap()
+)
 
 sealed interface Resource<out T> {
     data object Loading : Resource<Nothing>

@@ -195,8 +195,8 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                         var streamList by remember { mutableStateOf<List<StreamItem>>(emptyList()) }
+                        var subtitleList by remember { mutableStateOf<List<com.v1b3.hrsl.core.model.SubtitleTrackItem>>(emptyList()) }
                         var isLoading by remember { mutableStateOf(true) }
-
                         LaunchedEffect(providerName, data, season, episode) {
                             isLoading = true
                             withContext(Dispatchers.IO) {
@@ -250,18 +250,37 @@ class MainActivity : AppCompatActivity() {
                                             com.v1b3.hrsl.core.player.CrossProviderResolver.prioritizeStreamList(list)
                                         }
 
+                                        val capturedSubs = mutableListOf<com.v1b3.hrsl.core.model.SubtitleTrackItem>()
                                         provider.loadLinks(
                                             data = sanitizedData,
                                             isCasting = false,
-                                            subtitleCallback = {}
+                                            subtitleCallback = { sub ->
+                                                try {
+                                                    val sUrl = sub.url
+                                                    if (!sUrl.isNullOrBlank()) {
+                                                        val sLang = sub.lang ?: "Subtitle"
+                                                        val sHeaders = sub.headers ?: emptyMap()
+                                                        val trackItem = com.v1b3.hrsl.core.model.SubtitleTrackItem(sLang, sUrl, sHeaders)
+                                                        if (capturedSubs.none { it.url == sUrl }) {
+                                                            capturedSubs.add(trackItem)
+                                                            subtitleList = capturedSubs.toList()
+                                                            Log.i(TAG, "Captured provider subtitle: $sLang -> $sUrl")
+                                                        }
+                                                    }
+                                                } catch (e: Throwable) {
+                                                    Log.w(TAG, "Error handling subtitle: ${e.message}")
+                                                }
+                                            }
                                         ) { link ->
-                                            if (link.url.isNotBlank()) {
-                                                val isGoogle = link.url.contains("googleusercontent", ignoreCase = true) ||
-                                                               link.url.contains("drive.google.com", ignoreCase = true)
-                                                val mergedHeaders = link.headers.toMutableMap()
-                                                if (!isGoogle && link.referer.isNotBlank()) {
-                                                    mergedHeaders["Referer"] = link.referer
-                                                    mergedHeaders["referer"] = link.referer
+                                            val streamUrl = link.url ?: ""
+                                            if (streamUrl.isNotBlank()) {
+                                                val isGoogle = streamUrl.contains("googleusercontent", ignoreCase = true) ||
+                                                               streamUrl.contains("drive.google.com", ignoreCase = true)
+                                                val mergedHeaders = (link.headers ?: emptyMap()).toMutableMap()
+                                                val ref = link.referer
+                                                if (!isGoogle && !ref.isNullOrBlank()) {
+                                                    mergedHeaders["Referer"] = ref
+                                                    mergedHeaders["referer"] = ref
                                                 }
                                                 if (isGoogle) {
                                                     mergedHeaders.remove("Referer")
@@ -274,10 +293,10 @@ class MainActivity : AppCompatActivity() {
                                                     mergedHeaders["User-Agent"] = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
                                                 }
                                                 val stream = StreamItem(
-                                                    name = link.name,
-                                                    url = link.url,
+                                                    name = link.name ?: "Server",
+                                                    url = streamUrl,
                                                     quality = link.quality.toString(),
-                                                    format = link.type.name,
+                                                    format = link.type?.name ?: "M3U8",
                                                     headers = mergedHeaders,
                                                     provider = providerName
                                                 )
@@ -365,6 +384,7 @@ class MainActivity : AppCompatActivity() {
                                 season = season,
                                 episode = episode,
                                 currentProvider = providerName,
+                                providerSubtitles = subtitleList,
                                 onProviderChanged = { newProvider ->
                                     lastPlayedProvider = newProvider
                                 },

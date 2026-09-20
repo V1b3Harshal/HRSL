@@ -264,7 +264,8 @@ fun Media3PlayerSurface(
     season: Int = 0,
     episode: Int = 0,
     currentProvider: String = "",
-    onProviderChanged: (String) -> Unit = {}
+    onProviderChanged: (String) -> Unit = {},
+    providerSubtitles: List<com.v1b3.hrsl.core.model.SubtitleTrackItem> = emptyList()
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -450,9 +451,16 @@ fun Media3PlayerSurface(
     var switchToStreamFn: ((StreamItem, String) -> Unit)? = null
     fun rescueFromFailedStream(failedStream: StreamItem?, reason: String) {
         if (failedStream == null) return
-        failedStreamReasons[failedStream.url] = reason
+        val isArchive = failedStream.url.contains(".zip", ignoreCase = true) ||
+                        failedStream.url.contains(".7z", ignoreCase = true) ||
+                        failedStream.name?.contains(".zip", ignoreCase = true) == true ||
+                        failedStream.name?.contains(".7z", ignoreCase = true) == true
+        val cleanReason = if (isArchive) {
+            "Batch (.zip) is a compressed archive. Use weekly episodes to stream"
+        } else reason
+        failedStreamReasons[failedStream.url] = cleanReason
         val failHost = try { Uri.parse(failedStream.url).host ?: "stream" } catch (_: Throwable) { "stream" }
-        android.util.Log.w("HRSL-Player", "Playback failed for '${failedStream.name}' on $failHost - Reason: $reason")
+        android.util.Log.w("HRSL-Player", "Playback failed for '${failedStream.name}' on $failHost - Reason: $cleanReason")
         isBuffering = false
 
         // 1. Keep the previous working stream playing if user manually switched away from it
@@ -784,6 +792,42 @@ fun Media3PlayerSurface(
         } else {
             activeSubCues = emptyList()
             selectedWebSubId = null
+        }
+    }
+    // Auto-integrate provider-supplied subtitles into downloadedSubtitles list
+    LaunchedEffect(providerSubtitles) {
+        if (providerSubtitles.isNotEmpty()) {
+            coroutineScope.launch(Dispatchers.IO) {
+                for ((idx, pSub) in providerSubtitles.withIndex()) {
+                    try {
+                        val subFile = java.io.File(context.cacheDir, "ext_sub_${pSub.lang}_$idx.srt")
+                        val req = okhttp3.Request.Builder().url(pSub.url)
+                        pSub.headers.forEach { (k, v) -> req.header(k, v) }
+                        val client = com.lagradost.cloudstream3.app.baseClient
+                        val content = client.newCall(req.build()).execute().use { it.body?.string().orEmpty() }
+                        if (content.isNotBlank()) {
+                            subFile.writeText(content)
+                            withContext(Dispatchers.Main) {
+                                val item = DownloadedWebSubtitle(
+                                    id = "ext_sub_${pSub.lang}_$idx",
+                                    language = pSub.lang,
+                                    releaseInfo = "${activeProviderName} Subtitle",
+                                    file = subFile
+                                )
+                                if (downloadedSubtitles.none { it.id == item.id }) {
+                                    downloadedSubtitles = downloadedSubtitles + item
+                                    if (selectedWebSubId == null && activeSubCues.isEmpty()) {
+                                        selectedWebSubId = item.id
+                                        applyWebSubtitle(item)
+                                    }
+                                }
+                            }
+                        }
+                    } catch (e: Throwable) {
+                        android.util.Log.w("HRSL-Subtitles", "Failed caching provider subtitle: ${e.message}")
+                    }
+                }
+            }
         }
     }
 

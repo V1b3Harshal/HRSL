@@ -13,7 +13,7 @@ All notable changes to the HRSL project are documented in this file.
 - **Added:** Online subtitle search and download integration with support for OpenSubtitles and Subsource (`OnlineSubtitleManager.kt`, `SrtParser.kt`).
 
 ### 🔄 Cross-Provider Ecosystem & State Synchronization
-- **Added:** `CrossProviderResolver.kt` supporting multi-server discovery and stream resolution across **4K HDHUB**, **CNCVerse** (Netflix, Prime Video, Hotstar, Disney+), and **MovieBox / MovieBoxIN**.
+- **Added:** `CrossProviderResolver.kt` supporting multi-server discovery and stream resolution across **4K HDHUB**, **CNCVerse** (Netflix, Prime Video, Hotstar, Disney+), **Piratexplay** (Anime, Cartoons, Series), and **MovieBox / MovieBoxIN**.
 - **Added:** Thread-safe in-memory `discoveryCache` and `detailsCache` for zero-latency server switching in the **STREAMING SERVERS** rail on `DetailsScreen`.
 - **Added:** Bidirectional provider persistence between `Media3PlayerSurface`, `MainActivity`, and `DetailsScreen`:
   - `Media3PlayerSurface` returns the actively played server and season/episode via `SavedStateHandle`.

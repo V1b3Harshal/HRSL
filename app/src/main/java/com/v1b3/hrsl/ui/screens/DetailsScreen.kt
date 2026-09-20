@@ -217,15 +217,13 @@ fun DetailsScreen(
                 }
                 val raw = p.load(fullUrl)
                 val isLegit = raw != null &&
-                        com.v1b3.hrsl.core.filter.ContentFilter.isLegitLoadResponse(raw, activeProviderName) &&
-                        (activeProviderName != providerName || !activeProviderName.contains("MovieBox", ignoreCase = true) || com.v1b3.hrsl.core.filter.ImdbVerifier.verifyTitle(raw.name))
+                        com.v1b3.hrsl.core.filter.ContentFilter.isLegitLoadResponse(raw, activeProviderName)
 
                 if (raw != null && !isLegit) {
                     if (activeProviderName == providerName) {
                         loadResponse = null
                         isBlocked = true
                     }
-                    com.v1b3.hrsl.core.filter.ImdbVerifier.reportBlocked(raw.name, "adult_tags_or_unverified", activeProviderName)
                 } else if (raw != null) {
                     providerDetailsCache[activeProviderName] = raw
                     CrossProviderResolver.cacheLoadResponse(activeProviderName, activeUrl, raw)
@@ -296,7 +294,20 @@ fun DetailsScreen(
             }
         } else {
             val resp = loadResponse!!
-            val rawEpisodes = if (resp is TvSeriesLoadResponse) resp.episodes else emptyList()
+            val allEpisodes = if (resp is TvSeriesLoadResponse) resp.episodes else emptyList()
+            // Filter out non-streamable batch archives (.zip, .7z, .rar) so they never reach the video player
+            val rawEpisodes = remember(resp, allEpisodes) {
+                allEpisodes.filterNot { ep ->
+                    val n = ep.name ?: ""
+                    val d = ep.data
+                    n.contains(".zip", ignoreCase = true) ||
+                    n.contains(".7z", ignoreCase = true) ||
+                    n.contains(".rar", ignoreCase = true) ||
+                    n.contains(".tar", ignoreCase = true) ||
+                    d.contains(".zip", ignoreCase = true) ||
+                    d.contains(".7z", ignoreCase = true)
+                }
+            }
             val rawSeasons = remember(resp, rawEpisodes) {
                 rawEpisodes.mapNotNull { it.season }.filter { it > 0 }.distinct().sorted()
             }
@@ -501,8 +512,16 @@ fun DetailsScreen(
                                                     .clip(CircleShape)
                                                     .background(pItem.brandColor)
                                             )
+                                            val pSeasons = remember(pItem.episodes) {
+                                                pItem.episodes.mapNotNull { it.season }.filter { it > 0 }.distinct().sorted()
+                                            }
+                                            val seasonBadge = when {
+                                                pSeasons.size == 1 -> " · S${pSeasons.first()}"
+                                                pSeasons.size > 1 -> " · S${pSeasons.first()}-S${pSeasons.last()}"
+                                                else -> ""
+                                            }
                                             Text(
-                                                text = if (isOrigin) "${pItem.displayName} (Origin)" else pItem.displayName,
+                                                text = "${if (isOrigin) "${pItem.displayName} (Origin)" else pItem.displayName}$seasonBadge",
                                                 fontSize = 12.sp,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                                 color = if (isSelected) Color.White else Color.LightGray
@@ -671,28 +690,63 @@ fun DetailsScreen(
                             }
                         }
                     } else if (episodes.isNotEmpty()) {
-                        if (seasons.size > 1) {
-                            item {
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 20.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    items(seasons) { seasonNum ->
-                                        FilterChip(
-                                            selected = seasonNum == selectedSeason,
-                                            onClick = { selectedSeason = seasonNum },
-                                            label = { Text(text = "Season $seasonNum") },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                                selectedLabelColor = Color.White,
-                                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                            ),
-                                            border = null
-                                        )
+                        item {
+                            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp)) {
+                                if (seasons.size > 1) {
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        items(seasons) { seasonNum ->
+                                            val epCount = episodes.count { (it.season ?: 1) == seasonNum }
+                                            FilterChip(
+                                                selected = seasonNum == selectedSeason,
+                                                onClick = { selectedSeason = seasonNum },
+                                                label = { Text(text = "Season $seasonNum ($epCount eps)") },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                                    selectedLabelColor = Color.White,
+                                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                                ),
+                                                border = null
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    val currentSeasonNum = seasons.firstOrNull() ?: selectedSeason
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        ) {
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                                                shape = RoundedCornerShape(4.dp)
+                                            ) {
+                                                Text(
+                                                    text = "SEASON $currentSeasonNum",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = "${filteredEpisodes.size} episodes available on ${CrossProviderResolver.getDisplayName(activeProviderName)}",
+                                                fontSize = 12.sp,
+                                                color = Color.LightGray,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(16.dp))
+                                Spacer(modifier = Modifier.height(14.dp))
                             }
                         }
 
@@ -737,59 +791,151 @@ fun PluginEpisodeRow(
     episode: Episode,
     onClick: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (!episode.posterUrl.isNullOrBlank()) {
-            Box(
-                modifier = Modifier
-                    .width(110.dp)
-                    .height(65.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-            ) {
-                AsyncImage(
-                    model = episode.posterUrl,
-                    contentDescription = episode.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            Spacer(modifier = Modifier.width(14.dp))
-        }
+    val rawName = episode.name ?: "Episode ${episode.episode ?: 1}"
+    val isZipArchive = rawName.contains(".zip", ignoreCase = true) || rawName.contains(".7z", ignoreCase = true) || rawName.contains(".rar", ignoreCase = true)
+    val isFullSeasonBatch = isZipArchive ||
+                            rawName.contains("complete", ignoreCase = true) ||
+                            rawName.contains("full season", ignoreCase = true) ||
+                            rawName.contains("all episode", ignoreCase = true) ||
+                            rawName.contains("batch", ignoreCase = true) ||
+                            rawName.contains("pack", ignoreCase = true) ||
+                            rawName.contains("zip", ignoreCase = true) ||
+                            rawName.contains("01-", ignoreCase = true) ||
+                            (episode.description?.contains("complete season", ignoreCase = true) == true) ||
+                            (episode.description?.contains("full season", ignoreCase = true) == true)
 
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "${episode.episode ?: ""}. ${episode.name ?: "Episode ${episode.episode}"}",
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+    if (isFullSeasonBatch) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .clickable { onClick() },
+            shape = RoundedCornerShape(12.dp),
+            color = Color(0xFF1E1A11),
+            border = BorderStroke(1.dp, Color(0xFFFFB300).copy(alpha = 0.55f))
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            color = Color(0xFFFFB300).copy(alpha = 0.22f),
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(0.5.dp, Color(0xFFFFB300))
+                        ) {
+                            Text(
+                                text = if (isZipArchive) "📦 BATCH ARCHIVE (.ZIP)" else "✨ FULL SEASON STREAM",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFFFB300),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                        Text(
+                            text = "Entire Season in 1 Release",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFFFFD54F)
+                        )
+                    }
+                    IconButton(
+                        onClick = onClick,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = "Play Batch",
+                            tint = Color(0xFFFFB300),
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
 
-            if (!episode.description.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(8.dp))
+
                 Text(
-                    text = episode.description!!,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = rawName,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = if (isZipArchive)
+                        "Single compressed pack containing all episodes (for streaming, tap individual weekly episodes below or in other seasons)."
+                    else
+                        "Continuous full season stream. Plays the complete season back-to-back without switching episodes.",
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                    color = Color(0xFFBDBDBD),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onClick() }
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (!episode.posterUrl.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .width(110.dp)
+                        .height(65.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    AsyncImage(
+                        model = episode.posterUrl,
+                        contentDescription = episode.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Spacer(modifier = Modifier.width(14.dp))
+            }
 
-        IconButton(onClick = onClick) {
-            Icon(
-                imageVector = Icons.Default.PlayArrow,
-                contentDescription = "Play",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(28.dp)
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${if (episode.episode != null && episode.episode!! > 0) "${episode.episode}. " else ""}$rawName",
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                if (!episode.description.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = episode.description!!,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            IconButton(onClick = onClick) {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = "Play",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
         }
     }
 }

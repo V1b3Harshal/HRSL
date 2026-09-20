@@ -17,10 +17,19 @@ type HmacSha256 = Hmac<Sha256>;
 
 // --- Native Anti-Tamper & Frida/Debugger Detection ---
 
+extern "C" {
+    fn prctl(option: i32, arg2: u64, arg3: u64, arg4: u64, arg5: u64) -> i32;
+}
+
+fn enforce_security_prctl() {
+    unsafe {
+        // PR_SET_DUMPABLE = 4. Disallows /proc/$PID/mem reads, non-root ptrace attach, and core dumps
+        prctl(4, 0, 0, 0, 0);
+    }
+}
+
 fn anti_debug_ptrace() -> bool {
-    // Under modern Android SELinux (SEAndroid), calling ptrace(PTRACE_TRACEME) from an untrusted_app
-    // triggers an SELinux avc denial (errno 13 EACCES), which is not an active debugger.
-    // We only verify active tracers via TracerPid in /proc/self/status (checked in check #2).
+    enforce_security_prctl();
     false
 }
 
@@ -142,9 +151,33 @@ fn is_tampered() -> bool {
         return true;
     }
 
-    // 6. Anti-Attach ptrace lock
+    // 6. Anti-Attach and dumpable lock
     if anti_debug_ptrace() {
         return true;
+    }
+
+    // 7. Check for open Frida server listener (default port 27042 in hex: 69A2)
+    for tcp_path in &["/proc/net/tcp", "/proc/net/tcp6"] {
+        if let Ok(file) = File::open(tcp_path) {
+            let reader = BufReader::new(file);
+            for line in reader.lines().flatten() {
+                if line.contains(":69A2") {
+                    return true;
+                }
+            }
+        }
+    }
+
+    // 8. Check for standard binary injection drops in /data/local/tmp
+    let drop_paths = [
+        "/data/local/tmp/frida-server",
+        "/data/local/tmp/gdbserver",
+        "/data/local/tmp/lldb-server",
+    ];
+    for dp in &drop_paths {
+        if std::path::Path::new(dp).exists() {
+            return true;
+        }
     }
 
     false

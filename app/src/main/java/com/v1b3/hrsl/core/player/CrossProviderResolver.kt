@@ -108,28 +108,7 @@ object CrossProviderResolver {
     }
 
     fun isProviderMatch(nameA: String?, nameB: String?): Boolean {
-        if (nameA.isNullOrBlank() || nameB.isNullOrBlank()) return false
-        if (nameA.equals(nameB, ignoreCase = true)) return true
-        val a = nameA.lowercase().trim()
-        val b = nameB.lowercase().trim()
-        if (a == b) return true
-        if (a.contains("4k") && b.contains("4k")) return true
-        if (a.contains("movieboxin") && b.contains("movieboxin")) return true
-        if ((a == "moviebox" || a.startsWith("moviebox ")) && (b == "moviebox" || b.startsWith("moviebox "))) return true
-
-        val cncKeywords = listOf("netflix", "prime", "hotstar", "disney", "marvel", "star wars", "pixar", "cncverse")
-        val aIsCnc = cncKeywords.any { a.contains(it) }
-        val bIsCnc = cncKeywords.any { b.contains(it) }
-        if (aIsCnc && bIsCnc) {
-            val specificKeywords = listOf("netflix", "prime", "hotstar", "disney", "marvel", "star wars", "pixar")
-            val aSub = specificKeywords.firstOrNull { a.contains(it) }
-            val bSub = specificKeywords.firstOrNull { b.contains(it) }
-            if (aSub != null && bSub != null) {
-                return aSub == bSub
-            }
-            return true
-        }
-        return false
+        return com.v1b3.hrsl.core.providers.ProviderRegistry.isProviderMatch(nameA, nameB)
     }
 
     fun findDiscoveredProvider(title: String, targetProvider: String, isMovie: Boolean = false): DiscoveredProvider? {
@@ -141,48 +120,15 @@ object CrossProviderResolver {
     }
 
     fun getBrandColor(name: String): Color {
-        val n = name.lowercase()
-        return when {
-            n.contains("4k") || n.contains("hub") -> Color(0xFF00E5FF)
-            n.contains("netflix") -> Color(0xFFE50914)
-            n.contains("prime") -> Color(0xFF00A8E1)
-            n.contains("hotstar") -> Color(0xFF133675)
-            n.contains("disney") -> Color(0xFF113CCF)
-            n.contains("movieboxin") || n.contains("moviebox in") -> Color(0xFFFF6D00)
-            n.contains("moviebox") -> Color(0xFFFFB300)
-            else -> Color(0xFF9E9E9E)
-        }
+        return com.v1b3.hrsl.core.providers.ProviderRegistry.getBrandColor(name)
     }
 
     fun getDisplayName(name: String): String {
-        val n = name.lowercase()
-        return when {
-            n.contains("4k") -> "4K HDHUB"
-            n.contains("netflix") -> "Netflix (CNCVerse)"
-            n.contains("prime") -> "Prime Video (CNCVerse)"
-            n.contains("hotstar") -> "Hotstar (CNCVerse)"
-            n.contains("disney") -> "Disney+ (CNCVerse)"
-            n.contains("movieboxin") || n.contains("moviebox in") -> "MovieBox IN"
-            n.contains("moviebox") -> "MovieBox"
-            else -> name
-        }
+        return com.v1b3.hrsl.core.providers.ProviderRegistry.getDisplayName(name)
     }
 
     fun getServerQualityBadge(name: String, candidateTitle: String = ""): String {
-        val n = name.lowercase()
-        val raw = candidateTitle.lowercase()
-        val hasHindi = raw.contains("hindi") || raw.contains("dual") || raw.contains("multi")
-
-        return when {
-            n.contains("4k") || n.contains("hub") -> "4K HDR · 1080p Fast CDN"
-            n.contains("netflix") -> if (hasHindi) "1080p · Netflix (Hindi/Eng)" else "1080p Web-DL · Netflix"
-            n.contains("prime") -> if (hasHindi) "1080p · Prime (Hindi/Eng)" else "1080p Web-DL · Prime Video"
-            n.contains("hotstar") -> if (hasHindi) "1080p · Hotstar (Hindi/Eng)" else "1080p Web-DL · Hotstar"
-            n.contains("disney") -> "1080p Web-DL · Disney+"
-            n.contains("movieboxin") || n.contains("moviebox in") -> if (hasHindi) "Hindi Audio · Fast CDN" else "Multi-Audio · Fast CDN"
-            n.contains("moviebox") -> if (hasHindi) "Hindi Audio · Multi-Quality" else "Multi-Quality · Fast CDN"
-            else -> "Available Server"
-        }
+        return com.v1b3.hrsl.core.providers.ProviderRegistry.getServerQualityBadge(name, candidateTitle)
     }
 
     fun cleanTitleForSearch(raw: String): String {
@@ -253,34 +199,8 @@ object CrossProviderResolver {
      */
     fun getCandidateProviders(currentProvider: String): List<MainAPI> {
         val loaded = (PluginLoader.loadedProviders.toList() + APIHolder.allProviders).distinctBy { it.name }
-        val curr = currentProvider.lowercase()
-
-        val candidates = mutableListOf<MainAPI>()
-
-        // 1. 4K HDHUB
-        if (!curr.contains("4k") && !curr.contains("hub")) {
-            loaded.firstOrNull { it.name.contains("4K", ignoreCase = true) || it.name.contains("HDHub", ignoreCase = true) }?.let { candidates.add(it) }
-        }
-
-        // 2. CNCVerse sub-providers: Hotstar, Netflix, Prime Video, Disney+
-        val cncNames = listOf("Hotstar", "Netflix", "Prime Video", "Disney")
-        for (cncName in cncNames) {
-            if (!curr.contains(cncName.lowercase())) {
-                loaded.firstOrNull { it.name.contains(cncName, ignoreCase = true) }?.let { candidates.add(it) }
-            }
-        }
-
-        // 3. MovieBox
-        if (curr != "moviebox") {
-            loaded.firstOrNull { it.name.equals("MovieBox", ignoreCase = true) }?.let { candidates.add(it) }
-        }
-
-        // 4. MovieBoxIN
-        if (!curr.contains("movieboxin") && !curr.contains("moviebox in")) {
-            loaded.firstOrNull { it.name.equals("MovieBoxIN", ignoreCase = true) }?.let { candidates.add(it) }
-        }
-
-        return candidates.distinctBy { it.name }
+        val other = loaded.filter { !com.v1b3.hrsl.core.providers.ProviderRegistry.isProviderMatch(it.name, currentProvider) }
+        return com.v1b3.hrsl.core.providers.ProviderRegistry.sortProvidersByRank(other)
     }
 
     /**
@@ -325,8 +245,8 @@ object CrossProviderResolver {
         isMovie: Boolean
     ): DiscoveredProvider? {
         try {
-            // 1. Search provider for query with 3.5s timeout
-            val searchResults = withTimeoutOrNull(3500L) {
+            // 1. Search provider for query with 7s timeout
+            val searchResults = withTimeoutOrNull(7000L) {
                 try {
                     provider.search(cleanQuery)
                 } catch (e: Throwable) {
@@ -396,9 +316,21 @@ object CrossProviderResolver {
                 else -> matchedResult.url
             }
 
+            val editionTag = when {
+                matchedResult.name.contains("Hindi", ignoreCase = true) -> " (Hindi)"
+                matchedResult.name.contains("Dub", ignoreCase = true) -> " (Dubbed)"
+                matchedResult.name.contains("Tamil", ignoreCase = true) -> " (Tamil)"
+                matchedResult.name.contains("Telugu", ignoreCase = true) -> " (Telugu)"
+                matchedResult.name.contains("4K", ignoreCase = true) || matchedResult.name.contains("UHD", ignoreCase = true) -> " (4K)"
+                matchedResult.name.contains("S4", ignoreCase = true) || matchedResult.name.contains("Season 4", ignoreCase = true) -> " (S4)"
+                matchedResult.name.contains("S3", ignoreCase = true) || matchedResult.name.contains("Season 3", ignoreCase = true) -> " (S3)"
+                matchedResult.name.contains("S2", ignoreCase = true) || matchedResult.name.contains("Season 2", ignoreCase = true) -> " (S2)"
+                else -> ""
+            }
+
             return DiscoveredProvider(
                 providerName = provider.name,
-                displayName = getDisplayName(provider.name),
+                displayName = getDisplayName(provider.name) + editionTag,
                 brandColor = getBrandColor(provider.name),
                 detailsUrl = matchedResult.url,
                 movieData = candidateMovieData,

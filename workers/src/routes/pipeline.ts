@@ -275,10 +275,11 @@ pipelineRouter.post('/recipe', async (c) => {
     });
   }
 
-  if (provider === 'cncverse') {
+  if (provider === 'cncverse' || provider === 'cncverse_mobile') {
+    const isMobile = provider === 'cncverse_mobile';
     const netmirrorUrl = `https://netmirror.gg/newtv/player.php?id=${encodeURIComponent(body.id)}`;
     const recipe: PipelineRecipe = {
-      provider: 'cncverse',
+      provider: provider,
       id: body.id,
       steps: [
         {
@@ -287,9 +288,9 @@ pipelineRouter.post('/recipe', async (c) => {
           url: netmirrorUrl,
           isCaptchaCandidate: true,
           headers: {
-            Referer: 'https://netmirror.gg/home',
+            Referer: isMobile ? 'https://net52.cc/mobile/home?app=1' : 'https://netmirror.gg/home',
             'User-Agent':
-              'Mozilla/5.0 (Linux; Android 13; Pixel 5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
+              'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
           },
         },
       ],
@@ -304,7 +305,7 @@ pipelineRouter.post('/recipe', async (c) => {
       playbackHeaders: {
         Referer: 'https://net52.cc',
         'User-Agent':
-          'Mozilla/5.0 (Linux; Android 13; Pixel 5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
+          'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
       },
     };
 
@@ -315,6 +316,12 @@ pipelineRouter.post('/recipe', async (c) => {
       payload: encrypted.payload,
     });
   }
-
+  if (provider === 'piratexplay' || provider === '4khdhub') {
+    return c.json({
+      status: 'client_plugin',
+      provider,
+      message: `Provider '${provider}' uses secure in-memory DEX plugin architecture. Dynamic edge recipe bypassed to allow full multi-audio in-memory extractor engine.`,
+    }, 200);
+  }
   return c.json({ error: `Unknown provider: ${provider}` }, 400);
 });
