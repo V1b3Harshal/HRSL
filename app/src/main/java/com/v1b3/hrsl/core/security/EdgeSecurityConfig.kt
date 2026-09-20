@@ -27,6 +27,7 @@ object EdgeSecurityConfig {
 
     fun createPinnedClient(connectTimeoutSec: Long = 5, readTimeoutSec: Long = 12): OkHttpClient {
         return OkHttpClient.Builder()
+            .proxy(java.net.Proxy.NO_PROXY) // Force direct TLS, completely defeating Wi-Fi HTTP proxies (Burp, Charles, Mitmproxy)
             .certificatePinner(certificatePinner)
             .connectTimeout(connectTimeoutSec, TimeUnit.SECONDS)
             .readTimeout(readTimeoutSec, TimeUnit.SECONDS)
