@@ -131,24 +131,10 @@ async function verifyAppSignature(
 async function encryptRecipePayload(data: unknown): Promise<{ iv: string; payload: string }> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
 
-  // Cryptographically derive 256-bit AES-GCM key via HMAC-SHA256
-  // Perfectly matches native Rust dynamic derivation: HrslNative.signWorkerRequest("HRSL_RECIPE_AES_KDF_v1", 0)
-  const hmacKey = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(WORKER_AUTH_SECRET),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign']
-  );
-  const derivedKeyBytes = await crypto.subtle.sign(
-    'HMAC',
-    hmacKey,
-    new TextEncoder().encode('0\nHRSL_RECIPE_AES_KDF_v1')
-  );
-
+  // Use WORKER_AUTH_SECRET directly as the 256-bit AES-GCM key to match native Rust HrslNative.decryptRecipePayload
   const key = await crypto.subtle.importKey(
     'raw',
-    derivedKeyBytes,
+    new TextEncoder().encode(WORKER_AUTH_SECRET),
     { name: 'AES-GCM' },
     false,
     ['encrypt']
@@ -196,14 +182,26 @@ pipelineRouter.post('/recipe', async (c) => {
   const secretBytes = base64ToBytes(DEFAULT_SECRET_B64);
   const now = Date.now();
 
-  if (provider === 'moviebox' || provider === 'moviebox_in') {
-    const apiBase = provider === 'moviebox_in' ? 'https://api3.aoneroom.com' : 'https://apig.inmoviebox.com';
+  if (provider === 'moviebox' || provider === 'moviebox_in' || provider === 'atlasglobal' || provider === 'tarangregional') {
+    const isRegional = provider === 'moviebox_in' || provider === 'tarangregional';
+    const apiBase = isRegional ? 'https://api3.aoneroom.com' : 'https://apig.inmoviebox.com';
+    let cleanSubjectId = body.id.trim();
+    if (cleanSubjectId.includes('/')) {
+      cleanSubjectId = cleanSubjectId.substring(cleanSubjectId.lastIndexOf('/') + 1);
+    }
+    if (cleanSubjectId.includes('?')) {
+      cleanSubjectId = cleanSubjectId.substring(0, cleanSubjectId.indexOf('?'));
+    }
+    if (cleanSubjectId.includes('|')) {
+      cleanSubjectId = cleanSubjectId.split('|')[0];
+    }
+    if (cleanSubjectId.includes(',')) {
+      cleanSubjectId = cleanSubjectId.split(',')[0];
+    }
     const rankUrl = `${apiBase}/wefeed-mobile-bff/tab/ranking-list?tabId=0&categoryType=4516404531735022304&page=1&perPage=1`;
-    const playUrl = `${apiBase}/wefeed-mobile-bff/subject-api/play-info?subjectId=${encodeURIComponent(body.id)}`;
-
+    const playUrl = `${apiBase}/wefeed-mobile-bff/subject-api/play-info?subjectId=${encodeURIComponent(cleanSubjectId)}`;
     const rankToken = await generateClientToken(now);
     const rankSig = await generateTrSignature(secretBytes, 'GET', 'application/json', 'application/json', rankUrl, null, now);
-
     const playToken = await generateClientToken(now + 10);
     const playSig = await generateTrSignature(secretBytes, 'GET', 'application/json', 'application/json', playUrl, null, now + 10);
 

@@ -10,7 +10,17 @@ export interface Bindings {
   CLERK_PUBLISHABLE_KEY?: string;
 }
 
-export type ProviderId = 'moviebox' | 'moviebox_in' | 'cncverse' | 'cncverse_mobile' | 'piratexplay' | '4khdhub';
+export type ProviderId =
+  | 'moviebox'
+  | 'moviebox_in'
+  | 'cncverse'
+  | 'cncverse_mobile'
+  | 'piratexplay'
+  | '4khdhub'
+  | 'atlasglobal'
+  | 'tarangregional'
+  | 'kitsuneanime'
+  | 'onyx4k';
 
 export interface StreamHeader {
   [key: string]: string;

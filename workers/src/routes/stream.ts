@@ -81,21 +81,44 @@ streamRouter.post('/resolve', async (c) => {
   c.header('X-Cache-Status', 'MISS');
   let streams: StreamResult[] = [];
 
-  const movieBox = new MovieBoxService(
-    undefined,
-    c.env.DB ? new D1KVAdapter(c.env.DB) : undefined,
-    c.env.STREAM_CACHE
-  );
+  const rawProvider = (provider || 'atlasglobal').toLowerCase().trim();
+  const isMovieBox = rawProvider === 'moviebox' ||
+                     rawProvider === 'moviebox_in' ||
+                     rawProvider === 'atlasglobal' ||
+                     rawProvider === 'tarangregional' ||
+                     !provider;
 
-  try {
-    if (provider === 'moviebox' || !provider) {
-      streams = await movieBox.resolveStreams(id);
-    } else {
-      return c.json({ error: `Provider '${provider}' not supported on direct resolver` }, 400);
+  if (isMovieBox) {
+    const isRegional = rawProvider === 'tarangregional' || rawProvider === 'moviebox_in';
+    const preferredBase = isRegional ? 'https://api3.aoneroom.com' : 'https://apig.inmoviebox.com';
+    const movieBox = new MovieBoxService(
+      preferredBase,
+      c.env.DB ? new D1KVAdapter(c.env.DB) : undefined,
+      c.env.STREAM_CACHE
+    );
+
+    let cleanSubjectId = id.trim();
+    if (cleanSubjectId.includes('/')) {
+      cleanSubjectId = cleanSubjectId.substring(cleanSubjectId.lastIndexOf('/') + 1);
     }
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : 'Unknown resolver error';
-    return c.json({ error: msg }, 502);
+    if (cleanSubjectId.includes('?')) {
+      cleanSubjectId = cleanSubjectId.substring(0, cleanSubjectId.indexOf('?'));
+    }
+    if (cleanSubjectId.includes('|')) {
+      cleanSubjectId = cleanSubjectId.split('|')[0];
+    }
+    if (cleanSubjectId.includes(',')) {
+      cleanSubjectId = cleanSubjectId.split(',')[0];
+    }
+
+    try {
+      streams = await movieBox.resolveStreams(cleanSubjectId);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'MovieBox resolver error';
+      return c.json({ error: msg }, 502);
+    }
+  } else {
+    return c.json({ error: `Provider '${provider}' not supported on direct resolver` }, 400);
   }
 
   if (streams.length === 0) {
