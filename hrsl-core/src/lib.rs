@@ -7,12 +7,10 @@ use hmac::{Hmac, Mac};
 use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{jboolean, jbyteArray, jlong, jstring};
 use jni::JNIEnv;
-use md5::{Digest, Md5};
 use sha2::Sha256;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 
-type HmacMd5 = Hmac<Md5>;
 type HmacSha256 = Hmac<Sha256>;
 
 // --- Native Anti-Tamper & Frida/Debugger Detection ---
@@ -199,27 +197,6 @@ fn is_tampered() -> bool {
     false
 }
 
-// 1. Obfuscated MovieBox Signing Secret (Zero plaintext or Base64 in binary)
-const MB_ENC: [u8; 30] = [
-    0x2f, 0x58, 0x79, 0xd7, 0x62, 0x7d, 0x06, 0x39, 0xd7, 0xc0, 0xfb, 0x33, 0xd6, 0x30, 0x36, 0xbc,
-    0xa8, 0xdb, 0x7b, 0x01, 0x74, 0xdd, 0x63, 0x84, 0x54, 0x66, 0x6e, 0xc6, 0x37, 0xfb,
-];
-const MB_MASK: [u8; 30] = [
-    0xc0, 0xf0, 0xe8, 0x40, 0x2c, 0x91, 0xd5, 0x2d, 0x5a, 0x36, 0xc1, 0x95, 0xc7, 0x50, 0x1b, 0x53,
-    0x79, 0xda, 0x5e, 0x9a, 0xd1, 0xfc, 0x61, 0xa8, 0x03, 0xc8, 0x6b, 0xa0, 0x8a, 0x75,
-];
-
-fn get_signing_secret() -> Vec<u8> {
-    let mut key: Vec<u8> = MB_ENC.iter().zip(MB_MASK.iter()).map(|(&a, &b)| a ^ b).collect();
-    if is_tampered() {
-        // Silently poison the secret so attacker hooks receive broken signatures
-        for b in key.iter_mut() {
-            *b ^= 0xff;
-        }
-    }
-    key
-}
-
 // 2. Obfuscated Asset Plugin Decryption Key (Zero plaintext in binary)
 const AK_ENC: [u8; 32] = [
     0x3a, 0xc3, 0x02, 0x47, 0xc0, 0x8f, 0xcf, 0xf7, 0x44, 0x28, 0x51, 0x10, 0x43, 0xda, 0x3c, 0xe9,
@@ -329,132 +306,6 @@ pub extern "system" fn Java_com_lagradost_cloudstream3_hrsl_HrslNative_signWorke
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_lagradost_cloudstream3_hrsl_HrslNative_signMovieBox(
-    mut env: JNIEnv,
-    _class: JClass,
-    method: JString,
-    url: JString,
-    body: JString,
-    timestamp: jlong,
-) -> jstring {
-    let method_str: String = env
-        .get_string(&method)
-        .map(|s| s.into())
-        .unwrap_or_default();
-    let url_str: String = env.get_string(&url).map(|s| s.into()).unwrap_or_default();
-    let body_str: Option<String> = if !body.is_null() {
-        env.get_string(&body).map(|s| s.into()).ok()
-    } else {
-        None
-    };
-
-    // 1. Parse URL to canonical query string
-    let path_and_query = if let Ok(parsed) = url::Url::parse(&url_str) {
-        let path = parsed.path();
-        let mut pairs: Vec<(String, String)> = parsed.query_pairs().into_owned().collect();
-        pairs.sort_by(|a, b| a.0.cmp(&b.0));
-        if pairs.is_empty() {
-            path.to_string()
-        } else {
-            let q = pairs
-                .into_iter()
-                .map(|(k, v)| format!("{k}={v}"))
-                .collect::<Vec<_>>()
-                .join("&");
-            format!("{path}?{q}")
-        }
-    } else {
-        url_str
-    };
-
-    // 2. Hash body if present
-    let (body_len, body_hash) = if let Some(b) = body_str {
-        let b_bytes = b.as_bytes();
-        let slice = if b_bytes.len() > 102400 {
-            &b_bytes[..102400]
-        } else {
-            b_bytes
-        };
-        let mut hasher = Md5::new();
-        hasher.update(slice);
-        let hash = format!("{:x}", hasher.finalize());
-        (b_bytes.len().to_string(), hash)
-    } else {
-        (String::new(), String::new())
-    };
-
-    // 3. Build canonical payload
-    let canonical = format!(
-        "{}\napplication/json\napplication/json\n{}\n{}\n{}\n{}",
-        method_str.to_uppercase(),
-        body_len,
-        timestamp,
-        body_hash,
-        path_and_query
-    );
-
-    // 4. HMAC-MD5 with internal obfuscated secret
-    let secret = get_signing_secret();
-    let mut mac = match <HmacMd5 as KeyInit>::new_from_slice(&secret) {
-        Ok(m) => m,
-        Err(_) => return env.new_string("").unwrap().into_raw(),
-    };
-    mac.update(canonical.as_bytes());
-    let sig_bytes = mac.finalize().into_bytes();
-    let sig_b64 = B64.encode(sig_bytes);
-
-    let final_signature = format!("{timestamp}|2|{sig_b64}");
-    env.new_string(final_signature).unwrap().into_raw()
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_lagradost_cloudstream3_hrsl_HrslNative_getClientToken(
-    env: JNIEnv,
-    _class: JClass,
-    timestamp: jlong,
-) -> jstring {
-    let ts_str = timestamp.to_string();
-    let reversed: String = ts_str.chars().rev().collect();
-    let mut hasher = Md5::new();
-    hasher.update(reversed.as_bytes());
-    let hash = format!("{:x}", hasher.finalize());
-
-    let token = format!("{ts_str},{hash}");
-    env.new_string(token).unwrap().into_raw()
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_lagradost_cloudstream3_hrsl_HrslNative_decryptPayload(
-    env: JNIEnv,
-    _class: JClass,
-    ciphertext: JByteArray,
-    nonce: JByteArray,
-    key: JByteArray,
-) -> jbyteArray {
-    let ct = env.convert_byte_array(&ciphertext).unwrap_or_default();
-    let n = env.convert_byte_array(&nonce).unwrap_or_default();
-    let k = env.convert_byte_array(&key).unwrap_or_default();
-
-    if k.len() != 32 || n.len() != 12 {
-        return env.new_byte_array(0).unwrap().into_raw();
-    }
-
-    let cipher = match Aes256Gcm::new_from_slice(&k) {
-        Ok(c) => c,
-        Err(_) => return env.new_byte_array(0).unwrap().into_raw(),
-    };
-    let nonce_arr = Nonce::from_slice(&n);
-
-    let decrypted = match cipher.decrypt(nonce_arr, ct.as_ref()) {
-        Ok(d) => d,
-        Err(_) => return env.new_byte_array(0).unwrap().into_raw(),
-    };
-
-    let result = env.byte_array_from_slice(&decrypted).unwrap();
-    result.into_raw()
-}
-
-#[no_mangle]
 pub extern "system" fn Java_com_lagradost_cloudstream3_hrsl_HrslNative_getSecurityReport(
     env: JNIEnv,
     _class: JClass,
@@ -509,38 +360,6 @@ pub extern "system" fn Java_com_v1b3_hrsl_core_native_HrslNative_signWorkerReque
     timestamp: jlong,
 ) -> jstring {
     Java_com_lagradost_cloudstream3_hrsl_HrslNative_signWorkerRequest(env, class, body, timestamp)
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_v1b3_hrsl_core_native_HrslNative_signMovieBox(
-    env: JNIEnv,
-    class: JClass,
-    method: JString,
-    url: JString,
-    body: JString,
-    timestamp: jlong,
-) -> jstring {
-    Java_com_lagradost_cloudstream3_hrsl_HrslNative_signMovieBox(env, class, method, url, body, timestamp)
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_v1b3_hrsl_core_native_HrslNative_getClientToken(
-    env: JNIEnv,
-    class: JClass,
-    timestamp: jlong,
-) -> jstring {
-    Java_com_lagradost_cloudstream3_hrsl_HrslNative_getClientToken(env, class, timestamp)
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_v1b3_hrsl_core_native_HrslNative_decryptPayload(
-    env: JNIEnv,
-    class: JClass,
-    ciphertext: JByteArray,
-    nonce: JByteArray,
-    key: JByteArray,
-) -> jbyteArray {
-    Java_com_lagradost_cloudstream3_hrsl_HrslNative_decryptPayload(env, class, ciphertext, nonce, key)
 }
 
 #[no_mangle]

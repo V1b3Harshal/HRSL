@@ -5,8 +5,8 @@ import type { D1KVAdapter } from '../db/d1kv';
 
 const DEFAULT_SECRET_B64 = '76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O';
 const API_BASE_CANDIDATES = [
-  'https://apig.inmoviebox.com',
   'https://api3.aoneroom.com',
+  'https://apig.inmoviebox.com',
 ];
 const USER_AGENT =
   'com.community.mbox.in/50020042 (Linux; U; Android 16; en_IN; sdk_gphone64_x86_64; Build/BP22.250325.006; Cronet/133.0.6876.3)';
@@ -46,13 +46,13 @@ async function hmacMd5Base64(keyBytes: Uint8Array, message: string): Promise<str
   return btoa(binary);
 }
 
-interface MovieBoxApiResponse<T = Record<string, unknown>> {
+interface AuraCinemaApiResponse<T = Record<string, unknown>> {
   code: number;
   message: string;
   data?: T;
 }
 
-interface MovieBoxSearchGroup {
+interface AuraCinemaSearchGroup {
   topicType?: string;
   subjects?: Array<{
     subjectId: string | number;
@@ -65,7 +65,7 @@ interface MovieBoxSearchGroup {
   }>;
 }
 
-interface MovieBoxSubjectDetail {
+interface AuraCinemaSubjectDetail {
   subjectId: string | number;
   subjectType: number;
   title: string;
@@ -74,7 +74,7 @@ interface MovieBoxSubjectDetail {
   cover?: { url: string };
 }
 
-interface MovieBoxSeasonData {
+interface AuraCinemaSeasonData {
   seasons?: Array<{
     seasonNumber?: number;
     episodes?: Array<{
@@ -86,14 +86,14 @@ interface MovieBoxSeasonData {
   }>;
 }
 
-interface MovieBoxPlayStream {
+interface AuraCinemaPlayStream {
   url?: string;
   quality?: string | number;
   format?: string;
   signCookie?: string;
 }
 
-export class MovieBoxService {
+export class AuraCinemaService {
   private secretBytes: Uint8Array;
   private cachedGuestToken: string | null = null;
   private tokenExpiresMs = 0;
@@ -287,7 +287,7 @@ export class MovieBoxService {
     path: string,
     body: Record<string, unknown> | null = null,
     queryParams: Record<string, string | number> = {}
-  ): Promise<MovieBoxApiResponse<T>> {
+  ): Promise<AuraCinemaApiResponse<T>> {
     const now = Date.now();
     const token = await this.getGuestToken();
 
@@ -322,19 +322,19 @@ export class MovieBoxService {
 
         if (resp.status === 200) {
           this.activeBase = base;
-          return JSON.parse(resp.text) as MovieBoxApiResponse<T>;
+          return JSON.parse(resp.text) as AuraCinemaApiResponse<T>;
         }
       } catch {}
     }
 
-    throw new Error('All MovieBox upstream API bases and proxies failed');
+    throw new Error('All AuraCinema upstream API bases and proxies failed');
   }
 
   // --- Public Provider API ---
 
   async search(query: string, page = 1): Promise<MediaSearchResult[]> {
     const payload = { page, perPage: 20, keyword: query };
-    const res = await this.request<{ results?: MovieBoxSearchGroup[] }>(
+    const res = await this.request<{ results?: AuraCinemaSearchGroup[] }>(
       'POST',
       '/wefeed-mobile-bff/subject-api/search/v2',
       payload
@@ -347,7 +347,7 @@ export class MovieBoxService {
         list.push({
           id: String(item.subjectId),
           title: item.title,
-          provider: 'moviebox',
+          provider: 'auracinema',
           type: item.subjectType === 1 ? 'movie' : 'tv',
           poster: item.cover?.url,
           year: item.releaseDate ? parseInt(item.releaseDate.slice(0, 4), 10) : undefined,
@@ -358,7 +358,7 @@ export class MovieBoxService {
   }
 
   async getDetails(subjectId: string): Promise<MediaDetails> {
-    const res = await this.request<{ subject?: MovieBoxSubjectDetail }>(
+    const res = await this.request<{ subject?: AuraCinemaSubjectDetail }>(
       'GET',
       '/wefeed-mobile-bff/subject-api/get',
       null,
@@ -372,7 +372,7 @@ export class MovieBoxService {
 
     if (type === 'tv') {
       try {
-        const seasonRes = await this.request<MovieBoxSeasonData>(
+        const seasonRes = await this.request<AuraCinemaSeasonData>(
           'GET',
           '/wefeed-mobile-bff/subject-api/season-info',
           null,
@@ -397,7 +397,7 @@ export class MovieBoxService {
     return {
       id: String(d.subjectId),
       title: d.title,
-      provider: 'moviebox',
+      provider: 'auracinema',
       type,
       year: d.releaseDate ? parseInt(d.releaseDate.slice(0, 4), 10) : undefined,
       description: d.description,
@@ -411,7 +411,7 @@ export class MovieBoxService {
 
     if (season > 0 || episode > 0) {
       try {
-        const seasonRes = await this.request<MovieBoxSeasonData>(
+        const seasonRes = await this.request<AuraCinemaSeasonData>(
           'GET',
           '/wefeed-mobile-bff/subject-api/season-info',
           null,
@@ -430,7 +430,7 @@ export class MovieBoxService {
       } catch {}
     }
 
-    const res = await this.request<{ streams?: MovieBoxPlayStream[] }>(
+    const res = await this.request<{ streams?: AuraCinemaPlayStream[] }>(
       'GET',
       '/wefeed-mobile-bff/subject-api/play-info',
       null,

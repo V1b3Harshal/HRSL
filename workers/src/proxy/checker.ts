@@ -19,12 +19,12 @@ export async function runProxyHealthCheck(
   const proxyManager = new ProxyManager();
   const candidates = await proxyManager.getProxies(d1kv, kv);
 
-  // Filter out GB and EU countries that are geo-blocked by MovieBox CloudFront
+  // Filter out GB and EU countries that are geo-blocked by the upstream CDN
   const filtered = candidates.filter(
     (p) => p.country !== 'GB' && p.country !== 'DE'
   );
 
-  const probeTarget = 'apig.inmoviebox.com';
+  const probeTarget = 'api3.aoneroom.com';
   const results = await Promise.allSettled(
     filtered.map(async (proxy) => {
       const ok = await probeConnect(proxy, probeTarget, 443, 2000);

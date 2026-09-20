@@ -200,7 +200,7 @@ object ImdbVerifier {
      * Reports an explicit adult title back to the Cloudflare Worker.
      * The Worker permanently adds this title to the KV blocklist so it is purged everywhere.
      */
-    suspend fun reportBlocked(title: String, reason: String = "client_filtered", provider: String = "MovieBox") = withContext(Dispatchers.IO) {
+    suspend fun reportBlocked(title: String, reason: String = "client_filtered", provider: String = "Aura Cinema") = withContext(Dispatchers.IO) {
         val clean = cleanTitleForCheck(title)
         // Safety guard: NEVER report legitimate mainstream movies as blocked!
         if (!ContentFilter.isAdultOrBlockedTitle(clean) && !ContentFilter.isAdultOrBlockedTitle(title)) {

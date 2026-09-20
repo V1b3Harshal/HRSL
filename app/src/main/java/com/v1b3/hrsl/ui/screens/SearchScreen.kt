@@ -106,7 +106,7 @@ fun SearchScreen(
                                     ?.filter { com.v1b3.hrsl.core.filter.ContentFilter.isLegit(it, p.name) }
                                     ?: emptyList()
 
-                                if (p.name.contains("MovieBox", ignoreCase = true)) {
+                                if (p.name.contains("Aura", ignoreCase = true)) {
                                     rawItems = rawItems.take(5)
                                 }
 

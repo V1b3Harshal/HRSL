@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { Bindings, StreamResult } from '../types';
-import { MovieBoxService } from '../providers/moviebox';
+import { AuraCinemaService } from '../providers/auracinema';
 import { D1StreamStore, D1KVAdapter } from '../db/d1kv';
 
 export const streamRouter = new Hono<{ Bindings: Bindings }>();
@@ -55,7 +55,7 @@ streamRouter.post('/resolve', async (c) => {
   }
 
   const { provider, id, season, episode } = body;
-  const cacheKey = `stream:${provider || 'moviebox'}:${id}:${season ?? 0}:${episode ?? 0}`;
+  const cacheKey = `stream:${provider || 'auracinema'}:${id}:${season ?? 0}:${episode ?? 0}`;
 
   // 1. Check L1 Memory & L2 D1 Database Cache
   if (c.env.DB) {
@@ -81,18 +81,12 @@ streamRouter.post('/resolve', async (c) => {
   c.header('X-Cache-Status', 'MISS');
   let streams: StreamResult[] = [];
 
-  const rawProvider = (provider || 'atlasglobal').toLowerCase().trim();
-  const isMovieBox = rawProvider === 'moviebox' ||
-                     rawProvider === 'moviebox_in' ||
-                     rawProvider === 'atlasglobal' ||
-                     rawProvider === 'tarangregional' ||
-                     !provider;
+  const rawProvider = (provider || 'auracinema').toLowerCase().trim();
+  const isAuraCinema = rawProvider === 'auracinema' || !provider;
 
-  if (isMovieBox) {
-    const isRegional = rawProvider === 'tarangregional' || rawProvider === 'moviebox_in';
-    const preferredBase = isRegional ? 'https://api3.aoneroom.com' : 'https://apig.inmoviebox.com';
-    const movieBox = new MovieBoxService(
-      preferredBase,
+  if (isAuraCinema) {
+    const aura = new AuraCinemaService(
+      undefined,
       c.env.DB ? new D1KVAdapter(c.env.DB) : undefined,
       c.env.STREAM_CACHE
     );
@@ -112,9 +106,9 @@ streamRouter.post('/resolve', async (c) => {
     }
 
     try {
-      streams = await movieBox.resolveStreams(cleanSubjectId, season ?? 0, episode ?? 0);
+      streams = await aura.resolveStreams(cleanSubjectId, season ?? 0, episode ?? 0);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'MovieBox resolver error';
+      const msg = err instanceof Error ? err.message : 'AuraCinema resolver error';
       return c.json({ error: msg }, 502);
     }
   } else {
@@ -130,7 +124,7 @@ streamRouter.post('/resolve', async (c) => {
     const d1StreamStore = new D1StreamStore(c.env.DB);
     await d1StreamStore.putStream(
       cacheKey,
-      provider || 'moviebox',
+      provider || 'auracinema',
       id,
       season ?? 0,
       episode ?? 0,

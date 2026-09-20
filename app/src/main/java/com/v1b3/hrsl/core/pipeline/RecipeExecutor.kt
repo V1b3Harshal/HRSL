@@ -62,8 +62,7 @@ object RecipeExecutor {
         val edgeProvider = when {
             isMobileCnc -> "cncverse_mobile"
             isDesktopCnc -> "cncverse"
-            targetProvider.contains("atlas") -> "moviebox"
-            targetProvider.contains("tarang") -> "moviebox_in"
+            targetProvider.contains("aura") -> "auracinema"
             else -> targetProvider
         }
         try {

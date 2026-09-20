@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { Bindings } from '../types';
-import { MovieBoxService } from '../providers/moviebox';
+import { AuraCinemaService } from '../providers/auracinema';
 import { D1KVAdapter } from '../db/d1kv';
 
 export const feedRouter = new Hono<{ Bindings: Bindings }>();
@@ -14,10 +14,10 @@ feedRouter.get('/search', async (c) => {
   }
 
   const d1kv = c.env.DB ? new D1KVAdapter(c.env.DB) : undefined;
-  const movieBox = new MovieBoxService(undefined, d1kv, c.env.STREAM_CACHE);
+  const aura = new AuraCinemaService(undefined, d1kv, c.env.STREAM_CACHE);
 
   try {
-    const results = await movieBox.search(q, page);
+    const results = await aura.search(q, page);
     return c.json({ data: results });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Search failed';
@@ -32,10 +32,10 @@ feedRouter.get('/details/:id', async (c) => {
   }
 
   const d1kv = c.env.DB ? new D1KVAdapter(c.env.DB) : undefined;
-  const movieBox = new MovieBoxService(undefined, d1kv, c.env.STREAM_CACHE);
+  const aura = new AuraCinemaService(undefined, d1kv, c.env.STREAM_CACHE);
 
   try {
-    const details = await movieBox.getDetails(id);
+    const details = await aura.getDetails(id);
     return c.json({ data: details });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Fetch details failed';

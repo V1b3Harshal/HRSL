@@ -15,7 +15,7 @@ data class MediaItem(
     val banner: String? = null,
     val year: Int? = null,
     val type: MediaType = MediaType.MOVIE,
-    val provider: String = "moviebox"
+    val provider: String = "auracinema"
 )
 
 @Serializable
@@ -27,7 +27,7 @@ data class MediaDetails(
     val banner: String? = null,
     val year: Int? = null,
     val type: MediaType = MediaType.MOVIE,
-    val provider: String = "moviebox",
+    val provider: String = "auracinema",
     val seasons: List<Season> = emptyList(),
     val episodes: List<Episode> = emptyList()
 )

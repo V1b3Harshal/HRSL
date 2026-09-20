@@ -11,14 +11,11 @@ export interface Bindings {
 }
 
 export type ProviderId =
-  | 'moviebox'
-  | 'moviebox_in'
+  | 'auracinema'
   | 'cncverse'
   | 'cncverse_mobile'
   | 'piratexplay'
   | '4khdhub'
-  | 'atlasglobal'
-  | 'tarangregional'
   | 'kitsuneanime'
   | 'onyx4k';
 

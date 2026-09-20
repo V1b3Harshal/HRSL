@@ -195,7 +195,7 @@ object CrossProviderResolver {
     }
 
     /**
-     * Finds candidate providers to search, querying 4K HDHUB, CNCVerse sub-providers (Hotstar, Prime, Netflix, Disney), and MovieBox.
+     * Finds candidate providers to search, querying 4K HDHUB, CNCVerse sub-providers (Hotstar, Prime, Netflix, Disney), and Aura Cinema.
      */
     fun getCandidateProviders(currentProvider: String): List<MainAPI> {
         val loaded = (PluginLoader.loadedProviders.toList() + APIHolder.allProviders).distinctBy { it.name }

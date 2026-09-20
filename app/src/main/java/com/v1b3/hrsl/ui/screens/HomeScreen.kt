@@ -73,7 +73,7 @@ fun HomeScreen(
     // 1. 4K HDHUB at the top
     // 2. CNCVerse (Netflix, Prime Video, Hotstar, Disney, Marvel, Star Wars, Pixar)
     // 3. Piratexplay (Anime, Anime Movies, Cartoons, Series)
-    // 4. MovieBox & MovieBoxIN
+    // 4. Aura Cinema
     val primaryProviders = remember(allLoadedProviders.toList()) {
         com.v1b3.hrsl.core.providers.ProviderRegistry.sortProvidersByRank(allLoadedProviders)
     }
@@ -131,7 +131,7 @@ fun HomeScreen(
                     }
 
                     val localFiltered = com.v1b3.hrsl.core.filter.ContentFilter.filterSections(loadedSections, p.name)
-                    val verifiedSections = if (p.name.contains("MovieBox", ignoreCase = true)) {
+                    val verifiedSections = if (p.name.contains("Aura", ignoreCase = true)) {
                         val allTitles = localFiltered.flatMap { it.list }.map { it.name }.distinct()
                         if (allTitles.isNotEmpty()) {
                             val legitSet = try {
@@ -155,8 +155,8 @@ fun HomeScreen(
                         localFiltered
                     }
 
-                    // Apply cross-section deduplication and prune thin rails (< 2 items) exclusively for MovieBox & MovieBoxIN
-                    val cleanSections = if (p.name.contains("MovieBox", ignoreCase = true)) {
+                    // Apply cross-section deduplication and prune thin rails (< 2 items) exclusively for Aura Cinema
+                    val cleanSections = if (p.name.contains("Aura", ignoreCase = true)) {
                         com.v1b3.hrsl.core.filter.ContentFilter.deduplicateAndPruneSections(
                             verifiedSections,
                             p.name,

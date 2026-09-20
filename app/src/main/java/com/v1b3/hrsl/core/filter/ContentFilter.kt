@@ -57,7 +57,7 @@ object ContentFilter {
     /**
      * Checks if an item is a legitimate film or TV show.
      * CNCVerse providers (Netflix, Prime, Hotstar, Disney, Marvel) are already 100% verified and pass immediately.
-     * Unmonitored scrapers (MovieBox, MovieBoxIN) are filtered for adult/erotica content and missing posters.
+     * Unmonitored scrapers (Aura Cinema) are filtered for adult/erotica content and missing posters.
      */
     fun isLegit(item: SearchResponse, providerName: String): Boolean {
         // CNCVerse providers only carry verified OTT content
@@ -80,7 +80,7 @@ object ContentFilter {
     }
 
     /**
-     * Validates full media details from MovieBox / MovieBoxIN.
+     * Validates full media details from Aura Cinema.
      * Ensures actual adult platforms and explicit erotica tags are blocked,
      * while mainstream movies with standard certificate ratings (18+, Adult) or
      * regular synopsis plots are never falsely blocked.
@@ -102,10 +102,10 @@ object ContentFilter {
     }
 
     /**
-     * High-value, rich categories for MovieBox to avoid querying 39 redundant categories.
+     * High-value, rich categories for Aura Cinema to avoid querying 39 redundant categories.
      * Prevents network exhaustion and strips out empty/duplicative country dub categories.
      */
-    private val MOVIEBOX_CURATED_CATEGORIES = listOf(
+    private val AURACINEMA_CURATED_CATEGORIES = listOf(
         "Trending",
         "Bollywood",
         "South Indian",
@@ -127,7 +127,7 @@ object ContentFilter {
      * Reduces network load, prevents timeouts, and focuses on high-value rails.
      */
     fun curateCategories(pages: List<com.lagradost.cloudstream3.MainPageData>, providerName: String): List<com.lagradost.cloudstream3.MainPageData> {
-        if (!providerName.contains("MovieBox", ignoreCase = true)) {
+        if (!providerName.contains("Aura", ignoreCase = true)) {
             return pages
         }
 
@@ -138,7 +138,7 @@ object ContentFilter {
         }
 
         val curated = mutableListOf<com.lagradost.cloudstream3.MainPageData>()
-        for (targetName in MOVIEBOX_CURATED_CATEGORIES) {
+        for (targetName in AURACINEMA_CURATED_CATEGORIES) {
             val match = cleanPages.firstOrNull { it.name.equals(targetName, ignoreCase = true) || it.name.contains(targetName, ignoreCase = true) }
             if (match != null && !curated.any { it.name.equals(match.name, ignoreCase = true) }) {
                 curated.add(match)
@@ -227,17 +227,17 @@ object ContentFilter {
      * Checks if a catalog rail / section name is legitimate.
      */
     fun isLegitSection(sectionName: String, providerName: String): Boolean {
-        if (!providerName.contains("MovieBox", ignoreCase = true)) {
+        if (!providerName.contains("Aura", ignoreCase = true)) {
             return true
         }
         return !BLOCKED_SECTIONS.containsMatchIn(sectionName)
     }
 
     /**
-     * Filters home catalog sections for MovieBox / MovieBoxIN.
+     * Filters home catalog sections for Aura Cinema.
      */
     fun filterSections(sections: List<HomePageList>, providerName: String): List<HomePageList> {
-        if (!providerName.contains("MovieBox", ignoreCase = true)) {
+        if (!providerName.contains("Aura", ignoreCase = true)) {
             return sections
         }
 

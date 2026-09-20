@@ -6,6 +6,9 @@ All notable changes to the HRSL project are documented in this file.
 
 ## [Unreleased] - 2026-09-17
 
+### 🚀 Modernized Provider Architecture
+- **Replaced:** Completely phased out legacy MovieBox / MovieBoxIN and Atlas Global / Tarang Regional plugins. Rebuilt fresh provider from ground up as **Aura Cinema** (`com.auracinema.AuraCinemaProviderPlugin`, `AuraCinema.enc`), stripped all donation/ad tracking bytecode, modernized package namespace, and routed through edge BFF proxy with automated D1 stream caching.
+
 ### 🎬 Playback & Decoder Engine
 - **Added:** NextLib FFmpeg ARM64 NEON software decoders with `EXTENSION_RENDERER_MODE_PREFER` via `FixedNextRenderersFactory.kt`. Resolves black-screen and freezing issues on 10-bit HEVC (H.265 Main 10) streams for devices without hardware Profile 2 support (e.g. Motorola Moto G45 5G).
 - **Fixed:** Progressive HTTP download stream freezes on non-range Google CDN links (`googleusercontent.com`, `drive.google.com`) by unconditionally enforcing `MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES`. Enables sub-second instant start on raw MKV streams.
@@ -13,7 +16,7 @@ All notable changes to the HRSL project are documented in this file.
 - **Added:** Online subtitle search and download integration with support for OpenSubtitles and Subsource (`OnlineSubtitleManager.kt`, `SrtParser.kt`).
 
 ### 🔄 Cross-Provider Ecosystem & State Synchronization
-- **Added:** `CrossProviderResolver.kt` supporting multi-server discovery and stream resolution across **4K HDHUB**, **CNCVerse** (Netflix, Prime Video, Hotstar, Disney+), **Piratexplay** (Anime, Cartoons, Series), and **MovieBox / MovieBoxIN**.
+- **Added:** `CrossProviderResolver.kt` supporting multi-server discovery and stream resolution across **4K HDHUB**, **CNCVerse** (Netflix, Prime Video, Hotstar, Disney+), **Piratexplay** (Anime, Cartoons, Series), and **Aura Cinema**.
 - **Added:** Thread-safe in-memory `discoveryCache` and `detailsCache` for zero-latency server switching in the **STREAMING SERVERS** rail on `DetailsScreen`.
 - **Added:** Bidirectional provider persistence between `Media3PlayerSurface`, `MainActivity`, and `DetailsScreen`:
   - `Media3PlayerSurface` returns the actively played server and season/episode via `SavedStateHandle`.

@@ -24,15 +24,14 @@
 | **2** | **ToonCraft Studio** | `tooncraft` / `pixar` | `https://netmirror.gg` | In-Memory DEX (`CNCVerse.enc`) + Edge Recipe | `/api/v1/pipeline/recipe` (`cncverse`) |
 | **3** | **Kitsune Anime** | `kitsuneanime` / `piratexplay` | `https://piratexplay.cc` | In-Memory DEX (`Piratexplay.enc`) + MultiAudioHelper | `/api/v1/stream/seed` (KV Cache) |
 | **4** | **Onyx 4K UHD** | `onyx4k` / `4k hdhub` | `https://4khdhub.one` | In-Memory DEX (`FourKHDHub.enc`) + Archive Filter | `/api/v1/stream/seed` (KV Cache) |
-| **5** | **Atlas Global** | `atlasglobal` / `moviebox` | `https://apig.inmoviebox.com` | Cloudflare Worker BFF Proxy + D1 Cache | `/api/v1/stream/resolve`, `/api/v1/feed` |
-| **6** | **Tarang Regional** | `tarangregional` / `movieboxin` | `https://api3.aoneroom.com` | Cloudflare Worker BFF Proxy + D1 Cache | `/api/v1/stream/resolve`, `/api/v1/feed` |
+| **5** | **Aura Cinema** | `auracinema` | `https://api3.aoneroom.com` (primary) / `https://apig.inmoviebox.com` (fallback) | In-Memory DEX (`AuraCinema.enc`) + Cloudflare Worker BFF Proxy + D1 Cache | `/api/v1/stream/resolve`, `/api/v1/feed` (`auracinema`) |
 
 ---
 
 ## 2. Core Security & Stealth Architecture
 
 1. **Recompiled Plugin Bytecode (`assets/hrsl_plugins/*.enc`)**:
-   - All provider names are recompiled inside the smali bytecode to their respective code network names (`KitsuneAnime`, `Onyx4K`, `AtlasGlobal`, `TarangRegional`, `VelvetM`, `CobaltM`, etc.).
+   - All provider names are recompiled inside the smali bytecode to their respective code network names (`KitsuneAnime`, `Onyx4K`, `AuraCinema`, `VelvetM`, `CobaltM`, etc.).
    - No scrapers, trademarks, or obvious names exist anywhere in the DEX files.
 2. **Encrypted In-Memory Execution**:
    - Plugins live on disk solely as AES-256-GCM ciphertexts.

@@ -239,10 +239,8 @@ class MainActivity : AppCompatActivity() {
                                         var seeded = false
                                         val sanitizedData = try {
                                             var d = data
-                                            val isAtlasOrTarang = providerName.contains("Atlas", ignoreCase = true) ||
-                                                                  providerName.contains("Tarang", ignoreCase = true) ||
-                                                                  providerName.contains("MovieBox", ignoreCase = true)
-                                            if (isAtlasOrTarang && !d.contains("|")) {
+                                            val isAuraCinema = providerName.contains("Aura", ignoreCase = true)
+                                            if (isAuraCinema && !d.contains("|")) {
                                                 val sNum = if (season > 0) season else 1
                                                 val eNum = if (episode > 0) episode else 1
                                                 d = "$d|$sNum|$eNum"
@@ -411,6 +409,7 @@ class MainActivity : AppCompatActivity() {
                                     }
                                 }
                             }
+                        } else {
                             Media3PlayerSurface(
                                 streams = streamList,
                                 title = title,

@@ -139,7 +139,7 @@ private fun buildStreamMediaSource(
             }
         } catch (_: Throwable) {}
     } else if (!isGoogleUserContent) {
-        // For MovieBox and other third-party CDNs (CloudFront), preserve signed cookies untampered
+        // For Aura Cinema and other third-party CDNs (CloudFront), preserve signed cookies untampered
         try {
             val streamCookies = android.webkit.CookieManager.getInstance().getCookie(item.url)
             if (!streamCookies.isNullOrBlank() && !mergedHeaders.containsKey("Cookie") && !mergedHeaders.containsKey("cookie")) {

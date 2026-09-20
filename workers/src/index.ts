@@ -180,7 +180,7 @@ app.get('/api/v1/admin/test-proxy-direct', async (c) => {
   try {
     const resp = await fetchViaProxy(testProxy, {
       method: 'GET',
-      url: 'https://apig.inmoviebox.com/wefeed-mobile-bff/tab/ranking-list?tabId=0&categoryType=4516404531735022304&page=1&perPage=1',
+      url: 'https://api3.aoneroom.com/wefeed-mobile-bff/tab/ranking-list?tabId=0&categoryType=4516404531735022304&page=1&perPage=1',
       headers: {
         'user-agent': 'com.community.mbox.in/50020042',
         accept: 'application/json',

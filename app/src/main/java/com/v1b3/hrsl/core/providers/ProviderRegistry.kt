@@ -14,8 +14,7 @@ import com.lagradost.cloudstream3.MainAPI
  * 2. CNCVerse Desktop (Rank 2: Netflix, Prime Video, Hotstar, Disney, Marvel, Star Wars, Pixar)
  * 3. Piratexplay (Rank 3: Anime, Cartoons, Series)
  * 4. 4K HDHUB (Rank 4: 4K HDR & 1080p Scraper)
- * 5. MovieBox (Rank 5: Global Multi-Quality)
- * 6. MovieBox IN (Rank 6: Regional Indian Streams)
+ * 5. Aura Cinema (Rank 5: Global Multi-Quality)
  */
 object ProviderRegistry {
 
@@ -25,7 +24,6 @@ object ProviderRegistry {
         ANIME_SPECIALIST(3, "Specialized Anime & Animation Engine"),
         UHD_SCRAPER(4, "High-Bitrate 4K HDR Scraper"),
         GLOBAL_REST(5, "Global REST Proxy Provider"),
-        REGIONAL_REST(6, "Regional Indian REST Provider"),
         UNKNOWN(99, "Generic Extension Provider")
     }
 
@@ -88,12 +86,7 @@ object ProviderRegistry {
         ProviderConfig("fourkhdhub", "Onyx 4K UHD", Color(0xFF00E5FF), ProviderTier.UHD_SCRAPER, "4K HDR · Master Bitrate", isOttBypassFilter = true),
 
         // Rank 5: Global Multi-Quality
-        ProviderConfig("atlasglobal", "Atlas Global", Color(0xFFFFB800), ProviderTier.GLOBAL_REST, "Global CDN · Multi-Quality", edgeSupported = true),
-        ProviderConfig("moviebox", "Atlas Global", Color(0xFFFFB800), ProviderTier.GLOBAL_REST, "Global CDN · Multi-Quality", edgeSupported = true),
-
-        // Rank 6: Regional Indian Streams
-        ProviderConfig("tarangregional", "Tarang Regional", Color(0xFFFF5722), ProviderTier.REGIONAL_REST, "Desi Regional · Multi-Audio", edgeSupported = true),
-        ProviderConfig("movieboxin", "Tarang Regional", Color(0xFFFF5722), ProviderTier.REGIONAL_REST, "Desi Regional · Multi-Audio", edgeSupported = true)
+        ProviderConfig("auracinema", "Aura Cinema", Color(0xFF8B5CF6), ProviderTier.GLOBAL_REST, "Global CDN · Multi-Quality", edgeSupported = true)
     )
 
     fun resolveConfig(rawName: String?): ProviderConfig? {

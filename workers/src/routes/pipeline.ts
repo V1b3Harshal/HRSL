@@ -3,9 +3,9 @@ import { Bindings, PipelineRecipe, ProviderId } from '../types';
 
 export const pipelineRouter = new Hono<{ Bindings: Bindings }>();
 
-// MovieBox signing primitives
+// AuraCinema signing primitives
 const DEFAULT_SECRET_B64 = '76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O';
-const MB_USER_AGENT =
+const AURACINEMA_USER_AGENT =
   'com.community.mbox.in/50020042 (Linux; U; Android 16; en_IN; sdk_gphone64_x86_64; Build/BP22.250325.006; Cronet/133.0.6876.3)';
 
 function base64ToBytes(b64: string): Uint8Array {
@@ -178,13 +178,12 @@ pipelineRouter.post('/recipe', async (c) => {
     return c.json({ error: 'Missing required field: id' }, 400);
   }
 
-  const provider = body.provider || 'moviebox';
+  const provider = body.provider || 'auracinema';
   const secretBytes = base64ToBytes(DEFAULT_SECRET_B64);
   const now = Date.now();
 
-  if (provider === 'moviebox' || provider === 'moviebox_in' || provider === 'atlasglobal' || provider === 'tarangregional') {
-    const isRegional = provider === 'moviebox_in' || provider === 'tarangregional';
-    const apiBase = isRegional ? 'https://api3.aoneroom.com' : 'https://apig.inmoviebox.com';
+  if (provider === 'auracinema') {
+    const apiBase = 'https://api3.aoneroom.com';
     let cleanSubjectId = body.id.trim();
     if (cleanSubjectId.includes('/')) {
       cleanSubjectId = cleanSubjectId.substring(cleanSubjectId.lastIndexOf('/') + 1);
@@ -234,7 +233,7 @@ pipelineRouter.post('/recipe', async (c) => {
           method: 'GET',
           url: rankUrl,
           headers: {
-            'user-agent': MB_USER_AGENT,
+            'user-agent': AURACINEMA_USER_AGENT,
             accept: 'application/json',
             'content-type': 'application/json',
             connection: 'keep-alive',
@@ -248,7 +247,7 @@ pipelineRouter.post('/recipe', async (c) => {
           method: 'GET',
           url: playUrl,
           headers: {
-            'user-agent': MB_USER_AGENT,
+            'user-agent': AURACINEMA_USER_AGENT,
             accept: 'application/json',
             'content-type': 'application/json',
             connection: 'keep-alive',
@@ -275,7 +274,7 @@ pipelineRouter.post('/recipe', async (c) => {
       ],
       playbackHeaders: {
         Referer: apiBase,
-        'User-Agent': MB_USER_AGENT,
+        'User-Agent': AURACINEMA_USER_AGENT,
       },
     };
 
