@@ -406,12 +406,35 @@ export class MovieBoxService {
     };
   }
 
-  async resolveStreams(subjectId: string): Promise<StreamResult[]> {
+  async resolveStreams(subjectId: string, season = 0, episode = 0): Promise<StreamResult[]> {
+    const queryParams: Record<string, string | number> = { subjectId };
+
+    if (season > 0 || episode > 0) {
+      try {
+        const seasonRes = await this.request<MovieBoxSeasonData>(
+          'GET',
+          '/wefeed-mobile-bff/subject-api/season-info',
+          null,
+          { subjectId }
+        );
+        const seasons = seasonRes?.data?.seasons || [];
+        const targetSeason = seasons.find((s) => s.seasonNumber === (season || 1)) || seasons[0];
+        if (targetSeason && targetSeason.episodes) {
+          const targetEp = targetSeason.episodes.find((e) => e.episodeNumber === (episode || 1)) || targetSeason.episodes[0];
+          if (targetEp && targetEp.episodeId) {
+            queryParams['episodeId'] = String(targetEp.episodeId);
+            queryParams['se'] = season || 1;
+            queryParams['ep'] = episode || 1;
+          }
+        }
+      } catch {}
+    }
+
     const res = await this.request<{ streams?: MovieBoxPlayStream[] }>(
       'GET',
       '/wefeed-mobile-bff/subject-api/play-info',
       null,
-      { subjectId }
+      queryParams
     );
     const rawStreams = res?.data?.streams || [];
 

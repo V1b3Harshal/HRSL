@@ -112,7 +112,7 @@ streamRouter.post('/resolve', async (c) => {
     }
 
     try {
-      streams = await movieBox.resolveStreams(cleanSubjectId);
+      streams = await movieBox.resolveStreams(cleanSubjectId, season ?? 0, episode ?? 0);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'MovieBox resolver error';
       return c.json({ error: msg }, 502);

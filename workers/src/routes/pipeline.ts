@@ -198,8 +198,13 @@ pipelineRouter.post('/recipe', async (c) => {
     if (cleanSubjectId.includes(',')) {
       cleanSubjectId = cleanSubjectId.split(',')[0];
     }
+    const seNum = body.season || 1;
+    const epNum = body.episode || 1;
+    const isTv = (body.season !== undefined && body.season > 0) || (body.episode !== undefined && body.episode > 0);
     const rankUrl = `${apiBase}/wefeed-mobile-bff/tab/ranking-list?tabId=0&categoryType=4516404531735022304&page=1&perPage=1`;
-    const playUrl = `${apiBase}/wefeed-mobile-bff/subject-api/play-info?subjectId=${encodeURIComponent(cleanSubjectId)}`;
+    const playUrl = isTv
+      ? `${apiBase}/wefeed-mobile-bff/subject-api/play-info?subjectId=${encodeURIComponent(cleanSubjectId)}&se=${seNum}&ep=${epNum}`
+      : `${apiBase}/wefeed-mobile-bff/subject-api/play-info?subjectId=${encodeURIComponent(cleanSubjectId)}`;
     const rankToken = await generateClientToken(now);
     const rankSig = await generateTrSignature(secretBytes, 'GET', 'application/json', 'application/json', rankUrl, null, now);
     const playToken = await generateClientToken(now + 10);
