@@ -419,9 +419,11 @@ export class MovieBoxService {
     for (const s of rawStreams) {
       if (s.url) {
         const headers: Record<string, string> = {
-          Referer: this.activeBase,
           'User-Agent': USER_AGENT,
         };
+        if (!s.url.includes('hakunaymatata.com') && !s.url.includes('bcdn')) {
+          headers['Referer'] = this.activeBase;
+        }
         if (s.signCookie) {
           headers['Cookie'] = s.signCookie;
         }

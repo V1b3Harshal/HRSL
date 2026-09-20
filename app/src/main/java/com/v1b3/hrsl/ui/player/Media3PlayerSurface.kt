@@ -159,6 +159,16 @@ private fun buildStreamMediaSource(
         mergedHeaders["Accept-Encoding"] = "identity"
     }
 
+    // BunnyCDN / Hakunaymatata Anti-Rate-Limit Sanitization:
+    // Strip Referer completely to bypass Nginx limit_req zone (which triggers HTTP 429 when Referer is sent)
+    val isBunnyCdn = item.url.contains("hakunaymatata.com", ignoreCase = true) ||
+                     item.url.contains("bcdn", ignoreCase = true)
+    if (isBunnyCdn) {
+        mergedHeaders.remove("Referer")
+        mergedHeaders.remove("referer")
+        mergedHeaders["User-Agent"] = "com.community.mbox.in/50020126 (Linux; U; Android 14; en_IN; Pixel 8; Build/UD1A.230803.041; Cronet/145.0.7582.0)"
+    }
+
     // 2. Ensure User-Agent is set
     if (!mergedHeaders.containsKey("User-Agent") && !mergedHeaders.containsKey("user-agent")) {
         mergedHeaders["User-Agent"] =
