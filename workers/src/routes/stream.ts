@@ -7,6 +7,15 @@ export const streamRouter = new Hono<{ Bindings: Bindings }>();
 
 const WORKER_AUTH_SECRET = 'hrsl_edge_auth_sec_2026_x9k2p7q!';
 
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
 async function verifyAppSignature(
   bodyText: string,
   timestampStr: string | undefined,
@@ -29,7 +38,7 @@ async function verifyAppSignature(
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 
-  return expectedHex.toLowerCase() === sigHex.trim().toLowerCase();
+  return timingSafeEqual(expectedHex.toLowerCase(), sigHex.trim().toLowerCase());
 }
 
 interface StreamResolveRequest {

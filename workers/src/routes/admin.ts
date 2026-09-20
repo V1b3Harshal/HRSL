@@ -3,12 +3,24 @@ import { Bindings } from '../types';
 
 export const adminRouter = new Hono<{ Bindings: Bindings }>();
 
-// Protect all routes under adminRouter
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+// Protect all routes under adminRouter with fail-closed authentication
 adminRouter.use('*', async (c, next) => {
+  const adminSecret = c.env.ADMIN_SECRET || c.env.API_SECRET;
+  if (!adminSecret) {
+    return c.json({ error: 'Server misconfiguration: ADMIN_SECRET environment variable is required' }, 500);
+  }
   const authHeader = c.req.header('Authorization');
-  const expectedSecret = c.env.ADMIN_SECRET || c.env.API_SECRET || 'hrsl_admin_sec_2026';
-  const expected = `Bearer ${expectedSecret}`;
-  if (authHeader !== expected) {
+  const expected = `Bearer ${adminSecret}`;
+  if (!authHeader || !timingSafeEqual(authHeader, expected)) {
     return c.json({ error: 'Unauthorized admin access' }, 401);
   }
   await next();
