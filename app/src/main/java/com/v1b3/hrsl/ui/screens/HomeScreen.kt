@@ -76,15 +76,9 @@ fun HomeScreen(
 ) {
     val allLoadedProviders = PluginLoader.loadedProviders
 
-    // Curate unique primary providers (filter out duplicate mobile mirrors like NetflixM, HotstarM)
-    // so they do not double-scrape the same Netmirror backend on Home
+    // Include all active loaded providers (both mobile & desktop mirrors, scrapers & anime)
     val primaryProviders = remember(allLoadedProviders.toList()) {
-        val unique = allLoadedProviders.filter { p ->
-            val n = p.name.lowercase().trim()
-            // Keep unique desktop origins & scrapers
-            !n.endsWith("m") || (!allLoadedProviders.any { it.name.equals(n.removeSuffix("m"), ignoreCase = true) })
-        }
-        com.v1b3.hrsl.core.providers.ProviderRegistry.sortProvidersByRank(unique)
+        com.v1b3.hrsl.core.providers.ProviderRegistry.sortProvidersByRank(allLoadedProviders)
     }
 
     val providerBlocks = remember { mutableStateListOf<ProviderCatalogBlock>() }
@@ -115,12 +109,17 @@ fun HomeScreen(
                 try {
                     val rawPages = p.mainPage
                     val pages = com.v1b3.hrsl.core.filter.ContentFilter.curateCategories(rawPages, p.name)
+                    Log.i("HRSL-Home", "Start loading ${p.name}: rawPages=${rawPages.size}, curated=${pages.size}")
                     val loadedSections: List<HomePageList> = if (pages.isEmpty()) {
                         val req = MainPageRequest("Home", "", false)
-                        p.getMainPage(1, req)?.items ?: emptyList()
+                        val res = p.getMainPage(1, req)
+                        Log.i("HRSL-Home", "${p.name} empty pages branch: res=${res != null}, items=${res?.items?.size}")
+                        res?.items ?: emptyList()
                     } else if (pages.size == 1) {
                         val req = MainPageRequest(pages[0].name, pages[0].data, pages[0].horizontalImages)
-                        p.getMainPage(1, req)?.items ?: emptyList()
+                        val res = p.getMainPage(1, req)
+                        Log.i("HRSL-Home", "${p.name} single page branch: res=${res != null}, items=${res?.items?.size}")
+                        res?.items ?: emptyList()
                     } else {
                         // Query curated mainPage categories concurrently in parallel with 5s timeout
                         coroutineScope {
@@ -223,10 +222,9 @@ fun HomeScreen(
 
     // Build Unified Global Rails: interleaves rails across all providers and eliminates cross-rail duplicates
     val unifiedRails = remember(providerBlocks.toList(), selectedCategoryFilter) {
-        val seenGlobalTitles = mutableSetOf<String>()
         val result = mutableListOf<UnifiedHomeRail>()
 
-        // Helper to add clean rail with cross-rail deduplication
+        // Helper to add clean rail with intra-rail deduplication (so no duplicate items within the same rail)
         fun addRailIfValid(
             id: String,
             title: String,
@@ -236,14 +234,17 @@ fun HomeScreen(
             providerName: String,
             category: String
         ) {
+            val seenInThisRail = mutableSetOf<String>()
             val uniqueList = mutableListOf<SearchResponse>()
             for (item in rawItems) {
                 val canonKey = com.v1b3.hrsl.core.filter.ImdbVerifier.cleanTitleForCheck(item.name).lowercase()
-                if (canonKey.isNotBlank() && seenGlobalTitles.add(canonKey)) {
+                val urlKey = item.url.trim().lowercase()
+                val dedupeKey = if (canonKey.isNotBlank()) canonKey else urlKey
+                if (dedupeKey.isNotBlank() && seenInThisRail.add(dedupeKey)) {
                     uniqueList.add(item)
                 }
             }
-            if (uniqueList.size >= 2) {
+            if (uniqueList.isNotEmpty()) {
                 result.add(
                     UnifiedHomeRail(
                         id = id,
