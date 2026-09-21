@@ -116,14 +116,14 @@ fun SearchScreen(
                                             Log.w("HRSL-SearchScreen", "IMDb verify failed for ${p.name}: ${e.message}")
                                             emptySet()
                                         }
-                                        if (legitSet.isNotEmpty()) {
-                                            rawItems.filter { legitSet.contains(it.name) }
-                                        } else {
-                                            rawItems.filter { !com.v1b3.hrsl.core.filter.ContentFilter.isAdultOrBlockedTitle(it.name) }
-                                        }
+                                    if (legitSet.isNotEmpty()) {
+                                        rawItems.filter { legitSet.contains(it.name) }
                                     } else {
-                                        rawItems
+                                        emptyList()
                                     }
+                                } else {
+                                    rawItems
+                                }
 
                                     // Deduplicate multiple uploads of same media within this provider
                                     val seenMediaKeys = mutableSetOf<String>()

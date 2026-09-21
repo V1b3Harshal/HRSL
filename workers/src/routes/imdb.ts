@@ -13,7 +13,7 @@ const DEFAULT_HEADERS: Record<string, string> = {
 };
 
 const ADULT_REGEX =
-  /\b(18\s*\+|18\s*plus|xxx|porn\w*|erotic\w*|jav|hentai|nsfw|ullu|kooku|primeplay|rabbit\s*movies|fliz|hot\s*shots|hot\s*web|hot\s*romance|erotic\s*romance|adult\s*romance|chikooflix|desipapa|boon|neonx|uncensored\s*(?:adult|video|episodes?)|desi\s*bhabhi|bhabhi|aunty|sexy?\s*(?:video|clip|scene|movie)?|hot\s*scenes?|bold\s*scenes?|unrated\s*(?:version|edition|scenes?)|mms|webcam|nude|naked|strip\s*(?:club|show|tease)?|escort|call\s*girl|gupchup|hunters|cinemadaddi|mangoflix|besharams)\b/i;
+  /\b(18\s*\+|18\s*plus|xxx|porn\w*|erotic\w*|erotica|jav|hentai|nsfw|ullu|kooku|primeplay|rabbit\s*movies|fliz|hot\s*shots|hot\s*web\s*series|hot\s*web|hot\s*romance|erotic\s*romance|adult\s*romance|chikooflix|desipapa|boon|neonx|uncensored\s*(?:adult|video|episodes?|clip|movie|scenes?)|uncensored|desi\s*bhabhi|bhabhi|aunty|savita\s*bhabhi|mia\s*khalifa|sunny\s*leone|dani\s*daniels|eva\s*elfie|kendra\s*lust|riley\s*reid|angela\s*white|lana\s*rhoades|brandi\s*love|bangbros|brazzers|sexy?\s*(?:video|clip|scene|movie)?|hot\s*scenes?|bold\s*scenes?|unrated\s*(?:version|edition|scenes?)|mms|webcam|nude|naked|strip\s*(?:club|show|tease)?|escort|call\s*girl|gupchup|hunters|cinemadaddi|mangoflix|besharams|redprime|moodfresh|hitprime)\b/i;
 
 /**
  * Query IMDb Title Suggestion API (highly reliable, no GraphQL 403 blocks)
@@ -145,9 +145,9 @@ async function verifyTitleHelper(
     return { ...result, cached: false };
   }
 
-  // If IMDb query doesn't find the title, but title is NOT adult, default to legit: true
-  // so normal international / regional titles are never blocked by edge!
-  return { legit: true, cached: false };
+  // Strict sanitization: if IMDb suggestions do not find a genuine title entity,
+  // reject it as scraper junk (legit: false, blocked: true)
+  return { legit: false, blocked: true, cached: false };
 }
 
 /**

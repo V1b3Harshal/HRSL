@@ -5,7 +5,7 @@ import com.lagradost.cloudstream3.HomePageList
 import com.lagradost.cloudstream3.SearchResponse
 
 object ContentFilter {
-    // Comprehensive regex matching unmonitored adult platforms, B-grade erotica, explicit scraper tags & uncensored hubs
+    // Comprehensive regex matching adult stars, platforms, B-grade erotica & scraper tags
     private val ADULT_PATTERN = Regex(
         "(?i)\\b(" +
             "18\\s*\\+|18\\s*plus|xxx|porn\\w*|erotic\\w*|erotica|jav|hentai|nsfw|" +
@@ -13,6 +13,8 @@ object ContentFilter {
             "hot\\s*romance|erotic\\s*romance|adult\\s*romance|chikooflix|desipapa|boon|neonx|" +
             "uncensored\\s*(?:adult|video|episodes?|clip|movie|scenes?)|uncensored|" +
             "desi\\s*bhabhi|bhabhi|aunty|savita\\s*bhabhi|" +
+            "mia\\s*khalifa|sunny\\s*leone|dani\\s*daniels|eva\\s*elfie|kendra\\s*lust|" +
+            "riley\\s*reid|angela\\s*white|lana\\s*rhoades|brandi\\s*love|bangbros|brazzers|" +
             "(?:sex|sexy)\\s*(?:video|clip|scene|movie)?|" +
             "hot\\s*scenes?|bold\\s*scenes?|unrated\\s*(?:version|edition|scenes?)|" +
             "leaked\\s*(?:video|mms)|mms|webcam|nude\\s*(?:video|clip|scene|photo|pic)?|naked|" +
@@ -70,16 +72,28 @@ object ContentFilter {
      * regular synopsis plots are never falsely blocked.
      */
     fun isLegitLoadResponse(resp: com.lagradost.cloudstream3.LoadResponse, providerName: String): Boolean {
-        if (isCncVerseProvider(providerName)) return true
+        if (!isScraperProvider(providerName)) return true
 
         // Check title against adult pattern
         if (isAdultOrBlockedTitle(resp.name)) return false
 
-        // Check tags for explicit adult/erotica scraper tags (do not block general age ratings like 18+ or Adult)
+        // Check tags for explicit adult/erotica scraper tags
         val tags = resp.tags.orEmpty()
-        val explicitAdultTags = Regex("(?i)\\b(erotica|erotic\\s*romance|adult\\s*romance|softcore|porn|xxx|nsfw|hentai|jav|ullu|kooku|primeplay|fliz|hot\\s*web\\s*series|hot\\s*shots)\\b")
+        val tagCombo = tags.joinToString(" ").lowercase()
+        val explicitAdultTags = Regex("(?i)\\b(erotica|erotic|adult|softcore|porn|xxx|nsfw|hentai|jav|ullu|kooku|primeplay|fliz|hot\\s*web|hot\\s*shots|uncensored|bangbros|brazzers)\\b")
         if (tags.any { explicitAdultTags.containsMatchIn(it) }) {
             return false
+        }
+        // Provider tag combination check: e.g. "Hot" + "Romance"
+        if (tagCombo.contains("hot") && tagCombo.contains("romance")) {
+            return false
+        }
+
+        // Check synopsis / plot text
+        val plot = resp.plot.orEmpty()
+        if (plot.isNotBlank()) {
+            if (ADULT_PATTERN.containsMatchIn(plot)) return false
+            if (plot.contains("bangbros", ignoreCase = true) || plot.contains("brazzers", ignoreCase = true)) return false
         }
 
         return true
