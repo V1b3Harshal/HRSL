@@ -151,7 +151,7 @@ object CrossProviderResolver {
         if (q.isBlank() || c.isBlank()) return false
         if (q == c) return true
 
-        // Reject podcasts, trailers, teasers unless query explicitly asked
+        // Reject podcasts, trailers, teasers unless query explicitly asked for it
         val cRawLower = candidate.lowercase()
         val qRawLower = query.lowercase()
         val bonusTags = listOf("podcast", "trailer", "teaser", "recap", "backstage", "extra")
@@ -162,36 +162,26 @@ object CrossProviderResolver {
         // Check digit sets to avoid sequel mismatches (e.g. Deadpool vs Deadpool 2)
         val qDigits = q.filter { it.isDigit() }
         val cDigits = c.filter { it.isDigit() }
-        if (qDigits != cDigits) return false
+        if (qDigits.isNotEmpty() && cDigits.isNotEmpty() && qDigits != cDigits) return false
 
-        val qWords = q.split(" ").filter { it.isNotBlank() }
-        val cWords = c.split(" ").filter { it.isNotBlank() }
-        val qWordSet = qWords.toSet()
-        val cWordSet = cWords.toSet()
+        val qWords = q.split(" ").filter { it.isNotBlank() && it.length > 1 }
+        val cWords = c.split(" ").filter { it.isNotBlank() && it.length > 1 }
+        if (qWords.isEmpty() || cWords.isEmpty()) return false
 
-        // Single-word queries (e.g. "Reacher", "Lanterns") must match an exact whole token
+        // Single-word query (e.g. "Reacher", "Batman", "Loki")
         if (qWords.size == 1) {
             val singleWord = qWords.first()
-            if (cWords.size == 1 && cWords.first() == singleWord) return true
-            val nonFiller = cWords.filter { it !in setOf("the", "a", "an", "season", "series", "hindi", "dubbed", "part", "complete") }
-            if (nonFiller.size == 1 && nonFiller.first() == singleWord) return true
-            return false
+            return cWords.any { it.contains(singleWord) || singleWord.contains(it) }
         }
 
-        // Exact phrase boundary containment
-        val boundedRegex = Regex("(?i)(^|\\s)${Regex.escape(q)}(\\s|$)")
-        if (boundedRegex.containsMatchIn(c)) return true
+        // Multi-word query (e.g. "Office Romance", "Deadpool Wolverine")
+        if (c.contains(q) || q.contains(c)) return true
 
-        // Word set overlap: at least 70% of significant words
-        val sigQ = qWords.filter { it.length > 2 }.toSet()
-        val sigC = cWords.filter { it.length > 2 }.toSet()
-        if (sigQ.isNotEmpty() && sigC.isNotEmpty()) {
-            val intersection = sigQ.intersect(sigC)
-            val overlapRatio = intersection.size.toFloat() / sigQ.size.toFloat()
-            if (overlapRatio >= 0.70f) return true
-        }
-
-        return false
+        val qWordSet = qWords.toSet()
+        val cWordSet = cWords.toSet()
+        val intersection = qWordSet.intersect(cWordSet)
+        val overlapRatio = intersection.size.toFloat() / qWordSet.size.toFloat()
+        return overlapRatio >= 0.65f
     }
 
     /**

@@ -113,7 +113,10 @@ fun SearchScreen(
                                         withTimeoutOrNull(4000L) {
                                             val isScraper = com.v1b3.hrsl.core.filter.ContentFilter.isScraperProvider(p.name)
                                             val rawItems = p.search(trimmed)
-                                                ?.filter { com.v1b3.hrsl.core.filter.ContentFilter.isLegit(it, p.name) }
+                                                ?.filter { item ->
+                                                    com.v1b3.hrsl.core.filter.ContentFilter.isLegit(item, p.name) &&
+                                                    (!isScraper || com.v1b3.hrsl.core.player.CrossProviderResolver.isTitleMatch(trimmed, item.name))
+                                                }
                                                 ?: emptyList()
 
                                             // For scrapers (Aura Cinema, Onyx 4K): verify against IMDb
