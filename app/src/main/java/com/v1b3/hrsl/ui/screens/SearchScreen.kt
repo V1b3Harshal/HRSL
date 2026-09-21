@@ -34,11 +34,13 @@ import coil.compose.AsyncImage
 import com.lagradost.cloudstream3.SearchResponse
 import com.v1b3.hrsl.core.plugins.PluginLoader
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class ProviderSearchResult(
     val item: SearchResponse,
@@ -87,81 +89,89 @@ fun SearchScreen(
     }
 
     // Debounced search across ALL active providers concurrently (350ms)
-    LaunchedEffect(query) {
-        val trimmed = query.trim()
-        if (trimmed.length >= 2) {
-            isSearching = true
-            delay(300)
-            withContext(Dispatchers.IO) {
+        LaunchedEffect(query) {
+            val trimmed = query.trim()
+            if (trimmed.length >= 2) {
+                isSearching = true
+                delay(250)
                 try {
-                    suggestions = com.v1b3.hrsl.core.search.SearchSuggestionApi.getSuggestions(trimmed)
-                } catch (_: Throwable) {}
-
-                val activeProviders = PluginLoader.loadedProviders
-                    val searchResults = coroutineScope {
-                        activeProviders.map { p ->
-                            async {
+                    withContext(Dispatchers.IO) {
+                        coroutineScope {
+                            // Non-blocking suggestions
+                            launch {
                                 try {
-                                    val isScraper = com.v1b3.hrsl.core.filter.ContentFilter.isScraperProvider(p.name)
-                                    val rawItems = p.search(trimmed)
-                                        ?.filter { com.v1b3.hrsl.core.filter.ContentFilter.isLegit(it, p.name) }
-                                        ?: emptyList()
+                                    suggestions = com.v1b3.hrsl.core.search.SearchSuggestionApi.getSuggestions(trimmed)
+                                } catch (_: Throwable) {}
+                            }
 
-                                    // For scrapers (Aura Cinema, Onyx 4K): verify against IMDb
-                                    val verifiedItems = if (isScraper && rawItems.isNotEmpty()) {
-                                        val titles = rawItems.map { it.name }.distinct()
-                                        val legitSet = try {
-                                            com.v1b3.hrsl.core.filter.ImdbVerifier.batchVerify(titles)
-                                        } catch (e: Throwable) {
-                                            Log.w("HRSL-SearchScreen", "IMDb verify failed for ${p.name}: ${e.message}")
-                                            emptySet()
-                                        }
-                                    if (legitSet.isNotEmpty()) {
-                                        rawItems.filter { legitSet.contains(it.name) }
-                                    } else {
+                            val activeProviders = PluginLoader.loadedProviders
+                            val searchResults = activeProviders.map { p ->
+                                async {
+                                    try {
+                                        withTimeoutOrNull(4500L) {
+                                            val isScraper = com.v1b3.hrsl.core.filter.ContentFilter.isScraperProvider(p.name)
+                                            val rawItems = p.search(trimmed)
+                                                ?.filter { com.v1b3.hrsl.core.filter.ContentFilter.isLegit(it, p.name) }
+                                                ?: emptyList()
+
+                                            // For scrapers (Aura Cinema, Onyx 4K): verify against IMDb
+                                            val verifiedItems = if (isScraper && rawItems.isNotEmpty()) {
+                                                val titles = rawItems.map { it.name }.distinct()
+                                                val legitSet = try {
+                                                    com.v1b3.hrsl.core.filter.ImdbVerifier.batchVerify(titles)
+                                                } catch (e: Throwable) {
+                                                    Log.w("HRSL-SearchScreen", "IMDb verify failed for ${p.name}: ${e.message}")
+                                                    emptySet()
+                                                }
+                                                if (legitSet.isNotEmpty()) {
+                                                    rawItems.filter { legitSet.contains(it.name) }
+                                                } else {
+                                                    emptyList()
+                                                }
+                                            } else {
+                                                rawItems
+                                            }
+
+                                            // Deduplicate multiple uploads of same media within this provider
+                                            val seenMediaKeys = mutableSetOf<String>()
+                                            val deduplicated = mutableListOf<com.lagradost.cloudstream3.SearchResponse>()
+                                            for (item in verifiedItems) {
+                                                val canonicalKey = com.v1b3.hrsl.core.filter.ImdbVerifier.cleanTitleForCheck(item.name).lowercase()
+                                                if (canonicalKey.isNotBlank() && seenMediaKeys.add(canonicalKey)) {
+                                                    deduplicated.add(item)
+                                                }
+                                            }
+
+                                            deduplicated.map { s -> ProviderSearchResult(s, p.name) }
+                                        } ?: emptyList()
+                                    } catch (e: Throwable) {
+                                        Log.w("HRSL-SearchScreen", "Search error on ${p.name}: ${e.message}")
                                         emptyList()
                                     }
-                                } else {
-                                    rawItems
                                 }
+                            }.awaitAll()
 
-                                    // Deduplicate multiple uploads of same media within this provider
-                                    val seenMediaKeys = mutableSetOf<String>()
-                                    val deduplicated = mutableListOf<com.lagradost.cloudstream3.SearchResponse>()
-                                    for (item in verifiedItems) {
-                                        val canonicalKey = com.v1b3.hrsl.core.filter.ImdbVerifier.cleanTitleForCheck(item.name).lowercase()
-                                        if (canonicalKey.isNotBlank() && seenMediaKeys.add(canonicalKey)) {
-                                            deduplicated.add(item)
-                                        }
-                                    }
+                            val distinct = searchResults.flatten()
+                                .distinctBy { "${it.providerName}:${it.item.url}" }
+                                .sortedBy { com.v1b3.hrsl.core.providers.ProviderRegistry.getRank(it.providerName) }
 
-                                    deduplicated.map { s -> ProviderSearchResult(s, p.name) }
-                                } catch (e: Throwable) {
-                                    Log.w("HRSL-SearchScreen", "Search error on ${p.name}: ${e.message}")
-                                    emptyList()
-                                }
-                            }
-                        }.awaitAll()
+                            results = distinct
+                        }
                     }
-
-                    val distinct = searchResults.flatten()
-                        .distinctBy { "${it.providerName}:${it.item.url}" }
-                        .sortedBy { com.v1b3.hrsl.core.providers.ProviderRegistry.getRank(it.providerName) }
-
-                    results = distinct
+                } finally {
+                    isSearching = false
+                }
+            } else if (trimmed.isEmpty()) {
+                results = emptyList()
+                suggestions = emptyList()
+                isSearching = false
             }
-        } else if (trimmed.isEmpty()) {
-            results = emptyList()
-            suggestions = emptyList()
-            isSearching = false
         }
-    }
-
-    Scaffold(
-        topBar = {
-            Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
-                Row(
-                modifier = Modifier
+        Scaffold(
+            topBar = {
+                Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
+                    Row(
+                        modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
