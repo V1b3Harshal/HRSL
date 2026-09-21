@@ -87,28 +87,30 @@ fun SearchScreen(
             }
         }
     }
-
-    // Debounced search across ALL active providers concurrently (350ms)
+        // Debounced search across ALL active providers concurrently (250ms)
+        // Debounced search across ALL active providers concurrently (250ms)
         LaunchedEffect(query) {
             val trimmed = query.trim()
             if (trimmed.length >= 2) {
                 isSearching = true
                 delay(250)
                 try {
+                    // Fetch suggestions non-blocking
                     withContext(Dispatchers.IO) {
-                        coroutineScope {
-                            // Non-blocking suggestions
-                            launch {
-                                try {
-                                    suggestions = com.v1b3.hrsl.core.search.SearchSuggestionApi.getSuggestions(trimmed)
-                                } catch (_: Throwable) {}
-                            }
+                        try {
+                            suggestions = com.v1b3.hrsl.core.search.SearchSuggestionApi.getSuggestions(trimmed)
+                        } catch (_: Throwable) {}
+                    }
 
-                            val activeProviders = PluginLoader.loadedProviders
-                            val searchResults = activeProviders.map { p ->
-                                async {
+                    withContext(Dispatchers.IO) {
+                        val activeProviders = PluginLoader.loadedProviders
+                        val collected = java.util.Collections.synchronizedList(mutableListOf<ProviderSearchResult>())
+
+                        coroutineScope {
+                            activeProviders.forEach { p ->
+                                launch {
                                     try {
-                                        withTimeoutOrNull(4500L) {
+                                        withTimeoutOrNull(4000L) {
                                             val isScraper = com.v1b3.hrsl.core.filter.ContentFilter.isScraperProvider(p.name)
                                             val rawItems = p.search(trimmed)
                                                 ?.filter { com.v1b3.hrsl.core.filter.ContentFilter.isLegit(it, p.name) }
@@ -118,7 +120,9 @@ fun SearchScreen(
                                             val verifiedItems = if (isScraper && rawItems.isNotEmpty()) {
                                                 val titles = rawItems.map { it.name }.distinct()
                                                 val legitSet = try {
-                                                    com.v1b3.hrsl.core.filter.ImdbVerifier.batchVerify(titles)
+                                                    withTimeoutOrNull(3000L) {
+                                                        com.v1b3.hrsl.core.filter.ImdbVerifier.batchVerify(titles)
+                                                    } ?: emptySet()
                                                 } catch (e: Throwable) {
                                                     Log.w("HRSL-SearchScreen", "IMDb verify failed for ${p.name}: ${e.message}")
                                                     emptySet()
@@ -142,19 +146,29 @@ fun SearchScreen(
                                                 }
                                             }
 
-                                            deduplicated.map { s -> ProviderSearchResult(s, p.name) }
-                                        } ?: emptyList()
+                                            val mapped = deduplicated.map { s -> ProviderSearchResult(s, p.name) }
+                                            if (mapped.isNotEmpty()) {
+                                                collected.addAll(mapped)
+                                                withContext(Dispatchers.Main) {
+                                                    val distinct = collected.toList()
+                                                        .distinctBy { "${it.providerName}:${it.item.url}" }
+                                                        .sortedBy { com.v1b3.hrsl.core.providers.ProviderRegistry.getRank(it.providerName) }
+                                                    results = distinct
+                                                    isSearching = false
+                                                }
+                                            }
+                                        }
                                     } catch (e: Throwable) {
                                         Log.w("HRSL-SearchScreen", "Search error on ${p.name}: ${e.message}")
-                                        emptyList()
                                     }
                                 }
-                            }.awaitAll()
+                            }
+                        }
 
-                            val distinct = searchResults.flatten()
+                        withContext(Dispatchers.Main) {
+                            val distinct = collected.toList()
                                 .distinctBy { "${it.providerName}:${it.item.url}" }
                                 .sortedBy { com.v1b3.hrsl.core.providers.ProviderRegistry.getRank(it.providerName) }
-
                             results = distinct
                         }
                     }
@@ -172,10 +186,10 @@ fun SearchScreen(
                 Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
                     Row(
                         modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack) {
                     Icon(

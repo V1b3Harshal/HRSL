@@ -3,65 +3,58 @@ package com.v1b3.hrsl.core.search
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
-
-@Serializable
-data class TmdbSearchResult(
-    @SerialName("results") val results: List<TmdbSearchItem>? = null
-)
-
-@Serializable
-data class TmdbSearchItem(
-    @SerialName("media_type") val mediaType: String? = null,
-    @SerialName("title") val title: String? = null,
-    @SerialName("name") val name: String? = null
-)
 
 object SearchSuggestionApi {
     private const val TAG = "SearchSuggestionApi"
-    private const val TMDB_API_URL = "https://api.themoviedb.org/3/search/multi"
-    private const val TMDB_API_KEY = "e6333b32409e02a4a6eba6fb7ff866bb"
+    private const val IMDB_SUGGESTION_URL = "https://v3.sg.media-imdb.com/suggestion/x"
 
     private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
+        .connectTimeout(2, TimeUnit.SECONDS)
+        .readTimeout(3, TimeUnit.SECONDS)
         .build()
-
-    private val json = Json {
-        ignoreUnknownKeys = true
-        isLenient = true
-    }
 
     suspend fun getSuggestions(query: String): List<String> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
         if (trimmed.length < 2) return@withContext emptyList()
 
         try {
-            val url = "$TMDB_API_URL?api_key=$TMDB_API_KEY&query=${java.net.URLEncoder.encode(trimmed, "UTF-8")}&language=en-US"
+            val sanitized = trimmed.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')
+            if (sanitized.length < 2) return@withContext emptyList()
+
+            val url = "$IMDB_SUGGESTION_URL/${URLEncoder.encode(sanitized, "UTF-8")}.json"
             val req = Request.Builder()
                 .url(url)
-                .header("User-Agent", "HRSL/1.0")
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                .header("Accept", "application/json")
                 .build()
 
             val resp = httpClient.newCall(req).execute()
             if (resp.isSuccessful) {
-                val bodyStr = resp.body?.string() ?: return@withContext emptyList()
-                val parsed = json.decodeFromString<TmdbSearchResult>(bodyStr)
-                return@withContext parsed.results
-                    ?.filter { it.mediaType == "movie" || it.mediaType == "tv" }
-                    ?.mapNotNull { it.title ?: it.name }
-                    ?.distinct()
-                    ?.take(8)
-                    ?: emptyList()
+            val bodyStr = resp.body.string()
+                val root = JSONObject(bodyStr)
+                val items = root.optJSONArray("d") ?: return@withContext emptyList()
+                val list = mutableListOf<String>()
+                for (i in 0 until items.length()) {
+                    val item = items.optJSONObject(i) ?: continue
+                    val id = item.optString("id", "")
+                    if (!id.startsWith("tt")) continue
+                    val title = item.optString("l", "")
+                    if (title.isNotBlank() && !list.contains(title)) {
+                        list.add(title)
+                    }
+                    if (list.size >= 6) break
+                }
+                return@withContext list
             }
+            emptyList()
         } catch (e: Throwable) {
             Log.w(TAG, "Failed to fetch suggestions: ${e.message}")
+            emptyList()
         }
-        emptyList()
     }
 }
