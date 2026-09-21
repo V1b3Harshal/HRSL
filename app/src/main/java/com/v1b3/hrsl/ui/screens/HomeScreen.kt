@@ -1,9 +1,6 @@
 package com.v1b3.hrsl.ui.screens
 
 import android.util.Log
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -49,6 +46,16 @@ data class ProviderHero(
     val brandColor: Color
 )
 
+data class UnifiedHomeRail(
+    val id: String,
+    val title: String,
+    val badge: String,
+    val badgeColor: Color,
+    val items: List<SearchResponse>,
+    val providerName: String,
+    val filterCategory: String = "All"
+)
+
 data class ProviderCatalogBlock(
     val providerName: String,
     val brandColor: Color,
@@ -69,26 +76,27 @@ fun HomeScreen(
 ) {
     val allLoadedProviders = PluginLoader.loadedProviders
 
-    // Ordered primary providers for clean catalog isolation:
-    // 1. 4K HDHUB at the top
-    // 2. CNCVerse (Netflix, Prime Video, Hotstar, Disney, Marvel, Star Wars, Pixar)
-    // 3. Piratexplay (Anime, Anime Movies, Cartoons, Series)
-    // 4. Aura Cinema
+    // Curate unique primary providers (filter out duplicate mobile mirrors like NetflixM, HotstarM)
+    // so they do not double-scrape the same Netmirror backend on Home
     val primaryProviders = remember(allLoadedProviders.toList()) {
-        com.v1b3.hrsl.core.providers.ProviderRegistry.sortProvidersByRank(allLoadedProviders)
+        val unique = allLoadedProviders.filter { p ->
+            val n = p.name.lowercase().trim()
+            // Keep unique desktop origins & scrapers
+            !n.endsWith("m") || (!allLoadedProviders.any { it.name.equals(n.removeSuffix("m"), ignoreCase = true) })
+        }
+        com.v1b3.hrsl.core.providers.ProviderRegistry.sortProvidersByRank(unique)
     }
 
-    // State list of provider blocks
     val providerBlocks = remember { mutableStateListOf<ProviderCatalogBlock>() }
-    var selectedFilterProvider by remember { mutableStateOf("All") }
+    var selectedCategoryFilter by remember { mutableStateOf("All") }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
-    // Independent progressive hydration: Each provider loads in its own async job
+    // Independent progressive hydration: Each provider loads its own async job
     LaunchedEffect(primaryProviders) {
         if (primaryProviders.isEmpty()) return@LaunchedEffect
 
-        // Initialize block placeholders in order
+        // Initialize block placeholders in priority order
         providerBlocks.clear()
         primaryProviders.forEach { p ->
             providerBlocks.add(
@@ -197,8 +205,9 @@ fun HomeScreen(
                 }
             }
         }
-        }
-    // Extract top spotlight hero items from each active provider block
+    }
+
+    // Top spotlight hero items cycling from active blocks
     val heroSpotlights = remember(providerBlocks.toList()) {
         providerBlocks.mapNotNull { block ->
             val topItem = block.sections.firstOrNull()?.list?.firstOrNull()
@@ -212,12 +221,89 @@ fun HomeScreen(
         }
     }
 
-    // Filter displayed blocks if user tapped a specific provider chip
-    val displayedBlocks = remember(providerBlocks.toList(), selectedFilterProvider) {
-        if (selectedFilterProvider == "All") {
-            providerBlocks.toList()
+    // Build Unified Global Rails: interleaves rails across all providers and eliminates cross-rail duplicates
+    val unifiedRails = remember(providerBlocks.toList(), selectedCategoryFilter) {
+        val seenGlobalTitles = mutableSetOf<String>()
+        val result = mutableListOf<UnifiedHomeRail>()
+
+        // Helper to add clean rail with cross-rail deduplication
+        fun addRailIfValid(
+            id: String,
+            title: String,
+            badge: String,
+            badgeColor: Color,
+            rawItems: List<SearchResponse>,
+            providerName: String,
+            category: String
+        ) {
+            val uniqueList = mutableListOf<SearchResponse>()
+            for (item in rawItems) {
+                val canonKey = com.v1b3.hrsl.core.filter.ImdbVerifier.cleanTitleForCheck(item.name).lowercase()
+                if (canonKey.isNotBlank() && seenGlobalTitles.add(canonKey)) {
+                    uniqueList.add(item)
+                }
+            }
+            if (uniqueList.size >= 2) {
+                result.add(
+                    UnifiedHomeRail(
+                        id = id,
+                        title = title,
+                        badge = badge,
+                        badgeColor = badgeColor,
+                        items = uniqueList,
+                        providerName = providerName,
+                        filterCategory = category
+                    )
+                )
+            }
+        }
+
+        // Iterate through provider blocks and assemble unified thematic rails
+        providerBlocks.forEach { block ->
+            val pName = block.providerName
+            val color = block.brandColor
+            block.sections.forEachIndexed { sIdx, sec ->
+                val secName = sec.name.trim()
+                val friendlyTitle = com.v1b3.hrsl.core.filter.ContentFilter.formatSectionTitle(secName)
+                val badgeName = com.v1b3.hrsl.core.providers.ProviderRegistry.getDisplayName(pName)
+
+                // Categorize for chip filters
+                val cat = when {
+                    friendlyTitle.contains("trending", ignoreCase = true) || friendlyTitle.contains("top", ignoreCase = true) -> "Trending"
+                    friendlyTitle.contains("bollywood", ignoreCase = true) || friendlyTitle.contains("south", ignoreCase = true) || friendlyTitle.contains("hindi", ignoreCase = true) -> "Bollywood & Indian"
+                    friendlyTitle.contains("series", ignoreCase = true) || friendlyTitle.contains("tv", ignoreCase = true) -> "Series"
+                    friendlyTitle.contains("anime", ignoreCase = true) -> "Anime"
+                    friendlyTitle.contains("4k", ignoreCase = true) || friendlyTitle.contains("hollywood", ignoreCase = true) -> "Hollywood & 4K"
+                    else -> "Movies"
+                }
+
+                addRailIfValid(
+                    id = "${pName}_${secName}_$sIdx",
+                    title = friendlyTitle,
+                    badge = badgeName,
+                    badgeColor = color,
+                    rawItems = sec.list,
+                    providerName = pName,
+                    category = cat
+                )
+            }
+        }
+
+        // Apply category filter if not "All"
+        if (selectedCategoryFilter == "All") {
+            result
         } else {
-            providerBlocks.filter { it.providerName.equals(selectedFilterProvider, ignoreCase = true) }
+            result.filter { rail ->
+                when (selectedCategoryFilter) {
+                    "Trending" -> rail.filterCategory == "Trending" || rail.title.contains("trending", ignoreCase = true) || rail.title.contains("top", ignoreCase = true)
+                    "Bollywood" -> rail.filterCategory == "Bollywood & Indian" || rail.title.contains("bollywood", ignoreCase = true) || rail.title.contains("south", ignoreCase = true)
+                    "Hollywood & 4K" -> rail.filterCategory == "Hollywood & 4K" || rail.providerName.contains("onyx", ignoreCase = true) || rail.title.contains("4k", ignoreCase = true)
+                    "Series" -> rail.filterCategory == "Series" || rail.title.contains("series", ignoreCase = true) || rail.title.contains("show", ignoreCase = true)
+                    "Anime" -> rail.filterCategory == "Anime" || rail.providerName.contains("kitsune", ignoreCase = true)
+                    "Disney & Marvel" -> rail.providerName.contains("fable", ignoreCase = true) || rail.providerName.contains("apex", ignoreCase = true) || rail.providerName.contains("toon", ignoreCase = true)
+                    else -> true
+                }
+            }
         }
     }
 
@@ -226,14 +312,14 @@ fun HomeScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(Color(0xFF0D0D12))
                     .statusBarsPadding()
-                    .background(MaterialTheme.colorScheme.background)
             ) {
-                // Top Action Bar
+                // Header Bar
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -243,14 +329,14 @@ fun HomeScreen(
                             fontWeight = FontWeight.Black,
                             letterSpacing = 2.sp
                         ),
-                        color = Color.White
+                        color = Color(0xFF00E5FF)
                     )
 
                     IconButton(
                         onClick = onNavigateToSearch,
                         modifier = Modifier
-                            .size(42.dp)
-                            .background(MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp))
+                            .size(36.dp)
+                            .background(Color.White.copy(alpha = 0.08f), CircleShape)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Search,
@@ -261,52 +347,36 @@ fun HomeScreen(
                     }
                 }
 
-                // Provider Jump / Filter Chips Bar
-                val chipOptions = remember(primaryProviders) {
-                    listOf("All") + primaryProviders.map { it.name }
-                }
+                // Category Filter Chips
+                val categoryFilters = listOf("All", "Trending", "Bollywood", "Hollywood & 4K", "Series", "Anime", "Disney & Marvel")
 
                 LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 6.dp),
+                        .padding(bottom = 8.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(chipOptions) { opt ->
-                        val isSelected = selectedFilterProvider == opt
-                        val brandCol = if (opt == "All") MaterialTheme.colorScheme.primary else getProviderBrandColor(opt)
+                    items(categoryFilters) { cat ->
+                        val isSelected = selectedCategoryFilter == cat
 
                         FilterChip(
                             selected = isSelected,
-                            onClick = { selectedFilterProvider = opt },
+                            onClick = { selectedCategoryFilter = cat },
                             label = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (opt != "All") {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(8.dp)
-                                                .background(brandCol, CircleShape)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                    }
-                                    Text(
-                                        text = if (opt == "All") "All" else com.v1b3.hrsl.core.providers.ProviderRegistry.getDisplayName(opt),
-                                        fontSize = 12.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isSelected) Color.White else Color.LightGray
-                                    )
-                                }
+                                Text(
+                                    text = cat,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isSelected) Color.Black else Color.White
+                                )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = brandCol.copy(alpha = 0.35f),
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                containerColor = Color(0xFF1E1E2A),
+                                selectedContainerColor = Color(0xFF00E5FF)
                             ),
-                            border = if (isSelected) FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = true,
-                                borderColor = brandCol
-                            ) else null
+                            border = null,
+                            modifier = Modifier.height(30.dp)
                         )
                     }
                 }
@@ -314,7 +384,7 @@ fun HomeScreen(
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
-        if (primaryProviders.isEmpty() || (displayedBlocks.isEmpty() && providerBlocks.isEmpty())) {
+        if (primaryProviders.isEmpty() || (unifiedRails.isEmpty() && providerBlocks.all { it.isLoading })) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -334,39 +404,108 @@ fun HomeScreen(
                     .padding(paddingValues),
                 contentPadding = PaddingValues(bottom = 40.dp)
             ) {
-            // 1. Multi-Provider Hero Spotlight Section
-            if (heroSpotlights.isNotEmpty()) {
-                item(key = "multi_provider_hero_section") {
-                    MultiProviderHeroSpotlight(
-                        heroes = heroSpotlights,
-                        onPlay = { hero ->
-                            onPlayFeatured(hero.providerName, hero.item.url, hero.item.name)
-                        },
-                        onClick = { hero ->
-                            onNavigateToDetails(hero.providerName, hero.item.url)
+                // 1. Multi-Provider Hero Spotlight Section
+                if (heroSpotlights.isNotEmpty() && selectedCategoryFilter == "All") {
+                    item(key = "multi_provider_hero_section") {
+                        MultiProviderHeroSpotlight(
+                            heroes = heroSpotlights,
+                            onPlay = { hero ->
+                                onPlayFeatured(hero.providerName, hero.item.url, hero.item.name)
+                            },
+                            onClick = { hero ->
+                                onNavigateToDetails(hero.providerName, hero.item.url)
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(18.dp))
+                    }
+                }
+
+                // 2. Unified Content Rails
+                items(unifiedRails, key = { it.id }) { rail ->
+                    UnifiedMediaRail(
+                        rail = rail,
+                        onItemClick = { item ->
+                            onNavigateToDetails(rail.providerName, item.url)
                         }
                     )
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(20.dp))
                 }
-            }
-
-            // 2. Dedicated Provider Catalog Blocks
-            items(displayedBlocks, key = { it.providerName }) { block ->
-                ProviderCatalogSectionBlock(
-                    block = block,
-                    onItemClick = { item ->
-                        onNavigateToDetails(block.providerName, item.url)
-                    }
-                )
-                Spacer(modifier = Modifier.height(24.dp))
             }
         }
     }
 }
+
+/**
+ * Unified OTT Rail with Title, Item Count & Origin Badge
+ */
+@Composable
+fun UnifiedMediaRail(
+    rail: UnifiedHomeRail,
+    onItemClick: (SearchResponse) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        // Rail Header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(4.dp, 16.dp)
+                        .background(rail.badgeColor, RoundedCornerShape(2.dp))
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = rail.title,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp
+                    ),
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            // Minimalist Provider Origin Chip
+            Surface(
+                color = rail.badgeColor.copy(alpha = 0.15f),
+                shape = RoundedCornerShape(6.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, rail.badgeColor.copy(alpha = 0.3f))
+            ) {
+                Text(
+                    text = rail.badge,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = rail.badgeColor,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Horizontal Carousel of Media Posters
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(rail.items, key = { it.url.ifBlank { it.name } }) { item ->
+                SearchMediaCard(item = item, onClick = { onItemClick(item) })
+            }
+        }
+    }
 }
 
 /**
- * Swipeable Hero Pager cycling through the #1 spotlight item of each provider
+ * Swipeable Hero Pager cycling through #1 spotlight item from each provider
  */
 @Composable
 fun MultiProviderHeroSpotlight(
@@ -400,46 +539,51 @@ fun MultiProviderHeroSpotlight(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Cinematic Bottom Gradient
+                // Cinematic Gradient Overlay
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.95f)),
-                                startY = 120f
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color(0x66000000),
+                                    Color(0xDD0D0D12),
+                                    Color(0xFF0D0D12)
+                                ),
+                                startY = 60f
                             )
                         )
                 )
 
-                // Provider Badge in Top Left
+                // Provider Badge (Top Right)
                 Surface(
+                    color = hero.brandColor.copy(alpha = 0.85f),
                     shape = RoundedCornerShape(8.dp),
-                    color = hero.brandColor,
                     modifier = Modifier
-                        .align(Alignment.TopStart)
+                        .align(Alignment.TopEnd)
                         .padding(14.dp)
                 ) {
                     Text(
-                        text = hero.providerName.uppercase(),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 1.sp
-                        ),
+                        text = hero.providerName,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = Color.White,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
 
-                // Title & Action Button
+                // Spotlight Title & Play Button (Bottom)
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(18.dp)
+                        .padding(16.dp)
                 ) {
                     Text(
                         text = hero.item.name,
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Black,
+                            fontSize = 22.sp
+                        ),
                         color = Color.White,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -483,119 +627,13 @@ fun MultiProviderHeroSpotlight(
                     Box(
                         modifier = Modifier
                             .padding(horizontal = 3.dp)
-                            .size(if (isCurrent) 8.dp else 5.dp)
+                            .size(if (isCurrent) 18.dp else 6.dp, 6.dp)
+                            .clip(CircleShape)
                             .background(
-                                color = if (isCurrent) heroes[iteration].brandColor else Color.Gray.copy(alpha = 0.5f),
-                                shape = CircleShape
+                                if (isCurrent) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.25f)
                             )
                     )
                 }
-            }
-        }
-    }
-}
-
-/**
- * Dedicated, unmixed catalog block for a single provider.
- * All sections belonging to this provider are rendered sequentially under its header.
- */
-@Composable
-fun ProviderCatalogSectionBlock(
-    block: ProviderCatalogBlock,
-    onItemClick: (SearchResponse) -> Unit
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        // Provider Block Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .background(block.brandColor, CircleShape)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = com.v1b3.hrsl.core.providers.ProviderRegistry.getDisplayName(block.providerName).uppercase(),
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.2.sp
-                    ),
-                    color = Color.White
-                )
-            }
-
-            if (block.isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    color = block.brandColor,
-                    strokeWidth = 2.dp
-                )
-            } else if (block.error != null) {
-                Text(
-                    text = "Unavailable",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.Red.copy(alpha = 0.7f)
-                )
-            } else {
-                Text(
-                    text = "${block.sections.size} categories",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.Gray
-                )
-            }
-        }
-
-        // Content Rails
-        if (block.sections.isNotEmpty()) {
-            block.sections.forEach { section ->
-                if (section.list.isNotEmpty()) {
-                    SectionMediaRail(
-                        title = section.name,
-                        items = section.list,
-                        accentColor = block.brandColor,
-                        onItemClick = onItemClick
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                }
-            }
-        } else if (!block.isLoading && block.error == null) {
-            Text(
-                text = "No media found in catalog",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.Gray,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
-            )
-        }
-    }
-}
-
-@Composable
-fun SectionMediaRail(
-    title: String,
-    items: List<SearchResponse>,
-    accentColor: Color,
-    onItemClick: (SearchResponse) -> Unit
-) {
-    Column {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            color = Color.White,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
-        )
-
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(items, key = { it.url.ifBlank { it.name } }) { item ->
-                SearchMediaCard(item = item, onClick = { onItemClick(item) })
             }
         }
     }
