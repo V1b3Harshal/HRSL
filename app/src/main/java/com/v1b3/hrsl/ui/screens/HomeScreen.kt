@@ -131,7 +131,7 @@ fun HomeScreen(
                     }
 
                     val localFiltered = com.v1b3.hrsl.core.filter.ContentFilter.filterSections(loadedSections, p.name)
-                    val verifiedSections = if (p.name.contains("Aura", ignoreCase = true)) {
+                        val verifiedSections = if (com.v1b3.hrsl.core.filter.ContentFilter.isScraperProvider(p.name)) {
                         val allTitles = localFiltered.flatMap { it.list }.map { it.name }.distinct()
                         if (allTitles.isNotEmpty()) {
                             val legitSet = try {

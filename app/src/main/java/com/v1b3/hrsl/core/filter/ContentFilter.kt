@@ -5,55 +5,39 @@ import com.lagradost.cloudstream3.HomePageList
 import com.lagradost.cloudstream3.SearchResponse
 
 object ContentFilter {
-    // Strict regex matching unmonitored adult platforms, B-grade erotica, and explicit scraper tags
+    // Comprehensive regex matching unmonitored adult platforms, B-grade erotica, explicit scraper tags & uncensored hubs
     private val ADULT_PATTERN = Regex(
         "(?i)\\b(" +
-        "18\\s*plus|" +
-        "xxx|" +
-        "porn\\w*|" +
-        "erotic\\w*|" +
-        "jav|" +
-        "hentai|" +
-        "nsfw|" +
-        "ullu|" +
-        "kooku|" +
-        "primeplay|" +
-        "rabbit\\s*movies|" +
-        "fliz|" +
-        "hot\\s*shots|" +
-        "hot\\s*web\\s*series|" +
-        "hot\\s*romance|" +
-        "erotic\\s*romance|" +
-        "adult\\s*romance|" +
-        "chikooflix|" +
-        "desipapa|" +
-        "neonx|" +
-        "uncensored\\s*(?:adult|video|episodes?)|" +
-        "desi\\s*bhabhi|" +
-        "bhabhi|" +
-        "(?:sex|sexy)\\s*(?:video|clip|scene|movie)|" +
-        "hot\\s*scenes?|" +
-        "bold\\s*scenes?|" +
-        "leaked\\s*(?:video|mms)|" +
-        "mms|" +
-        "webcam|" +
-        "nude\\s*(?:video|clip|scene|photo|pic)?|" +
-        "naked\\s*(?:video|clip|scene)|" +
-        "strip\\s*(?:tease|show)|" +
-        "escort|" +
-        "call\\s*girl|" +
-        "gupchup|" +
-        "hunters|" +
-        "cinemadaddi|" +
-        "mangoflix|" +
-        "besharams" +
-        ")\\b"
+            "18\\s*\\+|18\\s*plus|xxx|porn\\w*|erotic\\w*|erotica|jav|hentai|nsfw|" +
+            "ullu|kooku|primeplay|rabbit\\s*movies|fliz|hot\\s*shots|hot\\s*web\\s*series|hot\\s*web|" +
+            "hot\\s*romance|erotic\\s*romance|adult\\s*romance|chikooflix|desipapa|boon|neonx|" +
+            "uncensored\\s*(?:adult|video|episodes?|clip|movie|scenes?)|uncensored|" +
+            "desi\\s*bhabhi|bhabhi|aunty|savita\\s*bhabhi|" +
+            "(?:sex|sexy)\\s*(?:video|clip|scene|movie)?|" +
+            "hot\\s*scenes?|bold\\s*scenes?|unrated\\s*(?:version|edition|scenes?)|" +
+            "leaked\\s*(?:video|mms)|mms|webcam|nude\\s*(?:video|clip|scene|photo|pic)?|naked|" +
+            "strip\\s*(?:tease|show|club)|escort|call\\s*girl|" +
+            "gupchup|hunters|cinemadaddi|mangoflix|besharams|redprime|moodfresh|hitprime|" +
+            "look\\s*movies\\s*hot|jalshamoviez\\s*adult|goldmines\\s*hot|bindasstimes|fescut" +
+            ")\\b"
     )
 
-    private val BLOCKED_SECTIONS = Regex("(?i)\\b(erotica?|hot\\s*movies|hot\\s*web|hot\\s*romance|erotic\\s*romance|adult\\s*romance)\\b")
+    private val BLOCKED_SECTIONS = Regex(
+        "(?i)\\b(" +
+            "erotica?|hot\\s*movies|hot\\s*web|hot\\s*romance|erotic\\s*romance|adult\\s*romance|" +
+            "18\\s*\\+|18\\s*plus|uncensored|bold|ullu|kooku|primeplay" +
+            ")\\b"
+    )
 
     fun isAdultOrBlockedTitle(title: String): Boolean = ADULT_PATTERN.containsMatchIn(title)
 
+    fun isScraperProvider(providerName: String): Boolean {
+        val lower = providerName.lowercase().trim()
+        return lower.contains("aura") ||
+            lower.contains("onyx") ||
+            lower.contains("4k hdhub") ||
+            lower.contains("fourkhdhub")
+    }
     /**
      * Checks if an item is a legitimate film or TV show.
      * CNCVerse providers (Netflix, Prime, Hotstar, Disney, Marvel) are already 100% verified and pass immediately.
@@ -227,19 +211,15 @@ object ContentFilter {
      * Checks if a catalog rail / section name is legitimate.
      */
     fun isLegitSection(sectionName: String, providerName: String): Boolean {
-        if (!providerName.contains("Aura", ignoreCase = true)) {
-            return true
-        }
+        if (!isScraperProvider(providerName)) return true
         return !BLOCKED_SECTIONS.containsMatchIn(sectionName)
     }
 
     /**
-     * Filters home catalog sections for Aura Cinema.
+     * Filters home catalog sections for scraper providers (Aura Cinema and Onyx 4K).
      */
     fun filterSections(sections: List<HomePageList>, providerName: String): List<HomePageList> {
-        if (!providerName.contains("Aura", ignoreCase = true)) {
-            return sections
-        }
+        if (!isScraperProvider(providerName)) return sections
 
         return sections.mapNotNull { section ->
             if (!isLegitSection(section.name, providerName)) return@mapNotNull null

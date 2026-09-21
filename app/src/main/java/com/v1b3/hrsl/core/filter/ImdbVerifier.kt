@@ -230,7 +230,9 @@ object ImdbVerifier {
     fun cleanTitleForCheck(title: String): String {
         return title
             .replace(Regex("\\[[^\\]]*\\]|\\([^\\)]*\\)"), " ")
-            .replace(Regex("(?i)\\b(?:s\\d+\\s*(?:to|-)\\s*s?\\d+|season\\s*\\d+\\s*(?:to|-)\\s*\\d+|complete\\s*(?:series|season)?|s\\d+e\\d+|season\\s*\\d+|episode\\s*\\d+|ep\\s*\\d+).*"), " ")
+            .replace(Regex("(?i)^(?:onyx\\s*4k|4khdhub|fourkhdhub|aura\\s*cinema)\\s*[-–:]*\\s*"), " ")
+            .replace(Regex("(?i)\\b(?:s\\d+\\s*(?:to|-)\\s*s?\\d+|season\\s*\\d+\\s*(?:to|-)\\s*\\d+|complete\\s*(?:series|season)?|s\\d+e\\d+|s\\d+|season\\s*\\d+|episode\\s*\\d+|ep\\s*\\d+)\\b.*"), " ")
+            .replace(Regex("(?i)\\b(?:hindi|tamil|telugu|kannada|malayalam|bengali|marathi|punjabi|english|dual\\s*audio|multi\\s*audio|dubbed|subbed|720p|1080p|4k|2160p|hdrip|web-dl|webrip|bluray|x264|x265|hevc|uncensored|extended|remastered)\\b.*"), " ")
             .replace(Regex("[-–:]+"), " ")
             .replace(Regex("[^a-zA-Z0-9 ]+"), " ")
             .replace(Regex("\\s+"), " ")

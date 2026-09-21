@@ -4,69 +4,71 @@ import { D1KVAdapter } from '../db/d1kv';
 
 const imdbRouter = new Hono<{ Bindings: Bindings }>();
 
-const GRAPHQL_URL = 'https://api.graphql.imdb.com/';
+const IMDB_SUGGESTION_URL = 'https://v3.sg.media-imdb.com/suggestion/x';
 
-const DEFAULT_HEADERS = {
-  'Content-Type': 'application/json',
-  'Accept': 'application/json',
-  'Origin': 'https://www.imdb.com',
-  'Referer': 'https://www.imdb.com/',
+const DEFAULT_HEADERS: Record<string, string> = {
   'User-Agent':
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+  'Accept': 'application/json',
 };
 
 const ADULT_REGEX =
   /\b(18\s*\+|18\s*plus|xxx|porn\w*|erotic\w*|jav|hentai|nsfw|ullu|kooku|primeplay|rabbit\s*movies|fliz|hot\s*shots|hot\s*web|hot\s*romance|erotic\s*romance|adult\s*romance|chikooflix|desipapa|boon|neonx|uncensored\s*(?:adult|video|episodes?)|desi\s*bhabhi|bhabhi|aunty|sexy?\s*(?:video|clip|scene|movie)?|hot\s*scenes?|bold\s*scenes?|unrated\s*(?:version|edition|scenes?)|mms|webcam|nude|naked|strip\s*(?:club|show|tease)?|escort|call\s*girl|gupchup|hunters|cinemadaddi|mangoflix|besharams)\b/i;
 
-const SEARCH_QUERY = `
-query Search($searchTerm: String!, $first: Int!) {
-  mainSearch(first: $first, options: {searchTerm: $searchTerm, type: TITLE, includeAdult: false}) {
-    edges {
-      node {
-        entity {
-          ... on Title {
-            id
-            titleText { text }
-            releaseYear { year }
-            titleType { text }
-          }
-        }
-      }
-    }
-  }
-}
-`;
-
 /**
- * Query IMDb GraphQL API directly with includeAdult: false
+ * Query IMDb Title Suggestion API (highly reliable, no GraphQL 403 blocks)
  */
 async function queryImdb(title: string): Promise<{ legit: boolean; imdbId?: string; title?: string; year?: number }> {
   try {
-    const resp = await fetch(GRAPHQL_URL, {
-      method: 'POST',
+    const sanitized = title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    if (!sanitized || sanitized.length < 2) {
+      return { legit: false };
+    }
+
+    const url = `${IMDB_SUGGESTION_URL}/${encodeURIComponent(sanitized)}.json`;
+    const resp = await fetch(url, {
+      method: 'GET',
       headers: DEFAULT_HEADERS,
-      body: JSON.stringify({
-        query: SEARCH_QUERY,
-        variables: { searchTerm: title, first: 3 },
-      }),
     });
 
     if (!resp.ok) {
       return { legit: false };
     }
 
-    const json: any = await resp.json();
-    const edges = json?.data?.mainSearch?.edges || [];
+    interface SuggestionItem {
+      id?: string;
+      l?: string;
+      y?: number;
+      q?: string;
+      rank?: number;
+    }
+    const json = (await resp.json()) as { d?: SuggestionItem[] };
+    const items = json?.d || [];
 
-    for (const edge of edges) {
-      const entity = edge?.node?.entity;
-      if (entity?.id && entity?.titleText?.text) {
-        return {
-          legit: true,
-          imdbId: entity.id,
-          title: entity.titleText.text,
-          year: entity.releaseYear?.year,
-        };
+    for (const item of items) {
+      const id: string = item.id || '';
+      if (!id.startsWith('tt')) continue;
+
+      const qType: string = (item.q || '').toLowerCase();
+      // Only match genuine movie or TV series entities
+      if (
+        qType === 'feature' ||
+        qType.includes('series') ||
+        qType.includes('tv') ||
+        qType === 'video' ||
+        qType === 'short'
+      ) {
+        const year: number | undefined = item.y;
+        const rank: number | undefined = item.rank;
+        // Legit check: 21st century (year >= 1990) or notable classic (rank < 60000)
+        if ((year && year >= 1990) || (rank && rank < 60000)) {
+          return {
+            legit: true,
+            imdbId: id,
+            title: item.l,
+            year,
+          };
+        }
       }
     }
 

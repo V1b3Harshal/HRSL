@@ -98,34 +98,57 @@ fun SearchScreen(
                 } catch (_: Throwable) {}
 
                 val activeProviders = PluginLoader.loadedProviders
-                val searchResults = coroutineScope {
-                    activeProviders.map { p ->
-                        async {
-                            try {
-                                var rawItems = p.search(trimmed)
-                                    ?.filter { com.v1b3.hrsl.core.filter.ContentFilter.isLegit(it, p.name) }
-                                    ?: emptyList()
+                    val searchResults = coroutineScope {
+                        activeProviders.map { p ->
+                            async {
+                                try {
+                                    val isScraper = com.v1b3.hrsl.core.filter.ContentFilter.isScraperProvider(p.name)
+                                    val rawItems = p.search(trimmed)
+                                        ?.filter { com.v1b3.hrsl.core.filter.ContentFilter.isLegit(it, p.name) }
+                                        ?: emptyList()
 
-                                if (p.name.contains("Aura", ignoreCase = true)) {
-                                    rawItems = rawItems.take(5)
+                                    // For scrapers (Aura Cinema, Onyx 4K): verify against IMDb
+                                    val verifiedItems = if (isScraper && rawItems.isNotEmpty()) {
+                                        val titles = rawItems.map { it.name }.distinct()
+                                        val legitSet = try {
+                                            com.v1b3.hrsl.core.filter.ImdbVerifier.batchVerify(titles)
+                                        } catch (e: Throwable) {
+                                            Log.w("HRSL-SearchScreen", "IMDb verify failed for ${p.name}: ${e.message}")
+                                            emptySet()
+                                        }
+                                        if (legitSet.isNotEmpty()) {
+                                            rawItems.filter { legitSet.contains(it.name) }
+                                        } else {
+                                            rawItems.filter { !com.v1b3.hrsl.core.filter.ContentFilter.isAdultOrBlockedTitle(it.name) }
+                                        }
+                                    } else {
+                                        rawItems
+                                    }
+
+                                    // Deduplicate multiple uploads of same media within this provider
+                                    val seenMediaKeys = mutableSetOf<String>()
+                                    val deduplicated = mutableListOf<com.lagradost.cloudstream3.SearchResponse>()
+                                    for (item in verifiedItems) {
+                                        val canonicalKey = com.v1b3.hrsl.core.filter.ImdbVerifier.cleanTitleForCheck(item.name).lowercase()
+                                        if (canonicalKey.isNotBlank() && seenMediaKeys.add(canonicalKey)) {
+                                            deduplicated.add(item)
+                                        }
+                                    }
+
+                                    deduplicated.map { s -> ProviderSearchResult(s, p.name) }
+                                } catch (e: Throwable) {
+                                    Log.w("HRSL-SearchScreen", "Search error on ${p.name}: ${e.message}")
+                                    emptyList()
                                 }
-
-                                rawItems.map { s -> ProviderSearchResult(s, p.name) }
-                            } catch (e: Throwable) {
-                                Log.w("HRSL-SearchScreen", "Search error on ${p.name}: ${e.message}")
-                                emptyList()
                             }
-                        }
-                    }.awaitAll()
-                }
-                val distinct = searchResults.flatten()
-                    .distinctBy { "${it.providerName}:${it.item.url}" }
-                    .sortedBy { com.v1b3.hrsl.core.providers.ProviderRegistry.getRank(it.providerName) }
-                results = distinct
-                if (distinct.isNotEmpty()) {
-                    addHistory(trimmed)
-                }
-                isSearching = false
+                        }.awaitAll()
+                    }
+
+                    val distinct = searchResults.flatten()
+                        .distinctBy { "${it.providerName}:${it.item.url}" }
+                        .sortedBy { com.v1b3.hrsl.core.providers.ProviderRegistry.getRank(it.providerName) }
+
+                    results = distinct
             }
         } else if (trimmed.isEmpty()) {
             results = emptyList()

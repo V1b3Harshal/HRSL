@@ -80,11 +80,10 @@ object ProviderRegistry {
         ProviderConfig("kitsuneanime", "Kitsune Anime", Color(0xFF00E676), ProviderTier.ANIME_SPECIALIST, "1080p · Multi-Audio Anime", isOttBypassFilter = true),
         ProviderConfig("piratexplay", "Kitsune Anime", Color(0xFF00E676), ProviderTier.ANIME_SPECIALIST, "1080p · Multi-Audio Anime", isOttBypassFilter = true),
 
-        // Rank 4: 4K UHD Scraper
-        ProviderConfig("onyx4k", "Onyx 4K UHD", Color(0xFF00E5FF), ProviderTier.UHD_SCRAPER, "4K HDR · Master Bitrate", isOttBypassFilter = true),
-        ProviderConfig("4k hdhub", "Onyx 4K UHD", Color(0xFF00E5FF), ProviderTier.UHD_SCRAPER, "4K HDR · Master Bitrate", isOttBypassFilter = true),
-        ProviderConfig("fourkhdhub", "Onyx 4K UHD", Color(0xFF00E5FF), ProviderTier.UHD_SCRAPER, "4K HDR · Master Bitrate", isOttBypassFilter = true),
-
+    // Rank 4: 4K UHD Scraper (Content-filtered)
+    ProviderConfig("onyx4k", "Onyx 4K UHD", Color(0xFF00E5FF), ProviderTier.UHD_SCRAPER, "4K HDR Master Bitrate", isOttBypassFilter = false),
+    ProviderConfig("4k hdhub", "Onyx 4K UHD", Color(0xFF00E5FF), ProviderTier.UHD_SCRAPER, "4K HDR Master Bitrate", isOttBypassFilter = false),
+    ProviderConfig("fourkhdhub", "Onyx 4K UHD", Color(0xFF00E5FF), ProviderTier.UHD_SCRAPER, "4K HDR Master Bitrate", isOttBypassFilter = false),
         // Rank 5: Global Multi-Quality
         ProviderConfig("auracinema", "Aura Cinema", Color(0xFF8B5CF6), ProviderTier.GLOBAL_REST, "Global CDN · Multi-Quality", edgeSupported = true)
     )
