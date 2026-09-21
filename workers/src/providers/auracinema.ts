@@ -181,7 +181,7 @@ export class AuraCinemaService {
       candidates = proxies.slice(0, 2);
     }
 
-    // Try the candidates with a 1.5s timeout each
+    // Try candidates with 1.5s timeout each
     for (const proxy of candidates.slice(0, 2)) {
       try {
         const resp = await fetchViaProxy(proxy, {
@@ -195,22 +195,22 @@ export class AuraCinemaService {
         if (resp.status === 200) {
           return { status: resp.status, headers: resp.headers, text: resp.body };
         }
-    } catch (e) {
-      console.warn(`Proxy ${proxy.host}:${proxy.port} failed:`, e);
+      } catch (e) {
+        console.warn(`Proxy ${proxy.host}:${proxy.port} failed:`, e);
+      }
     }
-  }
 
-  const directResp = await fetch(url, {
-    method,
-    headers,
-    body: body || undefined,
-  });
-  return {
-    status: directResp.status,
-    headers: Object.fromEntries(directResp.headers.entries()),
-    text: await directResp.text(),
-  };
-}
+    const directResp = await fetch(url, {
+      method,
+      headers,
+      body: body || undefined,
+    });
+    return {
+      status: directResp.status,
+      headers: Object.fromEntries(directResp.headers.entries()),
+      text: await directResp.text(),
+    };
+  }
 
   private async getGuestToken(): Promise<string> {
     const now = Date.now();
