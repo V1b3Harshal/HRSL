@@ -108,16 +108,10 @@ object ContentFilter {
         "Bollywood",
         "South Indian",
         "Hollywood",
-        "Top Series This Week",
-        "Indian (Movies)",
+        "Top Series of the Week",
         "Action (Movies)",
-        "Korean Drama",
-        "Comedy (Movies)",
         "Indian (Series)",
-        "Romance (Movies)",
-        "Anime",
-        "USA (Movies)",
-        "Crime (Series)"
+        "Anime"
     )
 
     /**
@@ -125,32 +119,36 @@ object ContentFilter {
      * Reduces network load, prevents timeouts, and focuses on high-value rails.
      */
     fun curateCategories(pages: List<com.lagradost.cloudstream3.MainPageData>, providerName: String): List<com.lagradost.cloudstream3.MainPageData> {
-        if (!providerName.contains("Aura", ignoreCase = true)) {
+        val lower = providerName.lowercase()
+        if (!lower.contains("aura") && !lower.contains("onyx") && !lower.contains("4k hdhub")) {
             return pages
         }
 
         // Filter out adult / blocked sections
         val cleanPages = pages.filter { isLegitSection(it.name, providerName) }
-        if (cleanPages.size <= 12) {
+        if (cleanPages.size <= 8) {
             return cleanPages
         }
 
         val curated = mutableListOf<com.lagradost.cloudstream3.MainPageData>()
         for (targetName in AURACINEMA_CURATED_CATEGORIES) {
-            val match = cleanPages.firstOrNull { it.name.equals(targetName, ignoreCase = true) || it.name.contains(targetName, ignoreCase = true) }
+            val match = cleanPages.firstOrNull {
+                it.name.equals(targetName, ignoreCase = true) || it.name.contains(targetName, ignoreCase = true)
+            }
             if (match != null && !curated.any { it.name.equals(match.name, ignoreCase = true) }) {
                 curated.add(match)
             }
         }
+
         for (p in cleanPages) {
-            if (curated.size >= 12) break
+            if (curated.size >= 8) break
             if (!curated.any { it.name.equals(p.name, ignoreCase = true) }) {
                 curated.add(p)
             }
         }
-        return if (curated.isNotEmpty()) curated else cleanPages.take(10)
-    }
 
+        return if (curated.isNotEmpty()) curated else cleanPages.take(8)
+    }
     /**
      * Formats raw scraper section strings into clean, user-friendly OTT rail titles.
      */

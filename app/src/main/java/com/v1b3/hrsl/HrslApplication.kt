@@ -5,14 +5,44 @@ import android.app.Application
 import android.os.Bundle
 import android.util.Log
 import android.webkit.WebView
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
+import coil.request.CachePolicy
 import com.v1b3.hrsl.core.native.HrslNative
 import com.v1b3.hrsl.core.plugins.PluginLoader
-
-class HrslApplication : Application() {
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
+class HrslApplication : Application(), ImageLoaderFactory {
     companion object {
         private const val TAG = "HRSL"
         lateinit var instance: HrslApplication
             private set
+    }
+
+    override fun newImageLoader(): ImageLoader {
+        return ImageLoader.Builder(this)
+            .memoryCache {
+                MemoryCache.Builder(this)
+                    .maxSizePercent(0.25)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(cacheDir.resolve("image_cache"))
+                    .maxSizePercent(0.05)
+                    .build()
+            }
+            .okHttpClient {
+                OkHttpClient.Builder()
+                    .connectTimeout(5, TimeUnit.SECONDS)
+                    .readTimeout(8, TimeUnit.SECONDS)
+                    .build()
+            }
+            .respectCacheHeaders(false)
+            .crossfade(true)
+            .build()
     }
 
     override fun onCreate() {
@@ -21,7 +51,6 @@ class HrslApplication : Application() {
         // Prioritize IPv4 over blackholed carrier IPv6 to avoid 10s socket timeouts
         System.setProperty("java.net.preferIPv4Stack", "true")
         System.setProperty("java.net.preferIPv6Addresses", "false")
-        // Pre-Flight Binary Anti-Modding & Keystore Signature Integrity Verification
         try {
             val certHex = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
                 val signingInfo = packageManager.getPackageInfo(packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES).signingInfo

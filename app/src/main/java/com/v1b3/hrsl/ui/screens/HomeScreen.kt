@@ -114,15 +114,17 @@ fun HomeScreen(
                         val req = MainPageRequest(pages[0].name, pages[0].data, pages[0].horizontalImages)
                         p.getMainPage(1, req)?.items ?: emptyList()
                     } else {
-                        // Query curated mainPage categories concurrently in parallel
+                        // Query curated mainPage categories concurrently in parallel with 5s timeout
                         coroutineScope {
                             pages.map { mData ->
                                 async {
                                     try {
-                                        val req = MainPageRequest(mData.name, mData.data, mData.horizontalImages)
-                                        p.getMainPage(1, req)?.items ?: emptyList()
+                                        kotlinx.coroutines.withTimeoutOrNull(5000L) {
+                                            val req = MainPageRequest(mData.name, mData.data, mData.horizontalImages)
+                                            p.getMainPage(1, req)?.items ?: emptyList()
+                                        } ?: emptyList()
                                     } catch (e: Throwable) {
-                                        Log.w("HRSL-Home", "Error section ${mData.name} on ${p.name}: ${e.message}")
+                                        Log.w("HRSL-Home", "Error in section ${mData.name} on ${p.name}: ${e.message}")
                                         emptyList()
                                     }
                                 }
@@ -131,11 +133,13 @@ fun HomeScreen(
                     }
 
                     val localFiltered = com.v1b3.hrsl.core.filter.ContentFilter.filterSections(loadedSections, p.name)
-                        val verifiedSections = if (com.v1b3.hrsl.core.filter.ContentFilter.isScraperProvider(p.name)) {
+                    val verifiedSections = if (com.v1b3.hrsl.core.filter.ContentFilter.isScraperProvider(p.name)) {
                         val allTitles = localFiltered.flatMap { it.list }.map { it.name }.distinct()
                         if (allTitles.isNotEmpty()) {
                             val legitSet = try {
-                                com.v1b3.hrsl.core.filter.ImdbVerifier.batchVerify(allTitles)
+                                kotlinx.coroutines.withTimeoutOrNull(4000L) {
+                                    com.v1b3.hrsl.core.filter.ImdbVerifier.batchVerify(allTitles)
+                                } ?: emptySet()
                             } catch (e: Throwable) {
                                 Log.w("HRSL-Home", "IMDb batch verify failed for ${p.name}: ${e.message}")
                                 emptySet()
@@ -150,7 +154,9 @@ fun HomeScreen(
                             } else {
                                 localFiltered
                             }
-                        } else localFiltered
+                        } else {
+                            localFiltered
+                        }
                     } else {
                         localFiltered
                     }
@@ -184,15 +190,14 @@ fun HomeScreen(
                             providerBlocks[idx] = providerBlocks[idx].copy(
                                 sections = emptyList(),
                                 isLoading = false,
-                                error = e.message ?: "Failed loading"
+                                error = e.message ?: "Failed loading catalog"
                             )
                         }
                     }
                 }
             }
         }
-    }
-
+        }
     // Extract top spotlight hero items from each active provider block
     val heroSpotlights = remember(providerBlocks.toList()) {
         providerBlocks.mapNotNull { block ->
