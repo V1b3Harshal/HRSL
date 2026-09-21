@@ -86,21 +86,21 @@ export class AuraCinemaService {
     this.activeBase = preferredBase || API_BASE_CANDIDATES[0];
   }
 
-  private async generateClientToken(timestamp: number): Promise<string> {
+  private generateClientToken(timestamp: number): string {
     const tsStr = timestamp.toString();
     const reversed = tsStr.split('').reverse().join('');
-    const hash = await md5Hex(reversed);
+    const hash = md5Hex(reversed);
     return `${tsStr},${hash}`;
   }
 
-  private async generateSignature(
+  private generateSignature(
     method: string,
     accept: string,
     contentType: string,
     url: string,
     body: string | null,
     timestamp: number
-  ): Promise<string> {
+  ): string {
     const parsed = new URL(url);
     const path = parsed.pathname;
 
@@ -117,7 +117,7 @@ export class AuraCinemaService {
       const bBytes = new TextEncoder().encode(body);
       bodyLen = bBytes.length.toString();
       const trimmed = bBytes.slice(0, 102400);
-      bodyHash = await md5Hex(trimmed);
+      bodyHash = md5Hex(trimmed);
     }
 
     const canonical = [
@@ -130,7 +130,7 @@ export class AuraCinemaService {
       canonicalUrl,
     ].join('\n');
 
-    const sigB64 = await hmacMd5Base64(this.secretBytes, canonical);
+    const sigB64 = hmacMd5Base64(this.secretBytes, canonical);
     return `${timestamp}|2|${sigB64}`;
   }
 
@@ -221,8 +221,8 @@ export class AuraCinemaService {
     for (const base of API_BASE_CANDIDATES) {
       try {
         const url = `${base}/wefeed-mobile-bff/tab/ranking-list?tabId=0&categoryType=4516404531735022304&page=1&perPage=1`;
-        const clientToken = await this.generateClientToken(now);
-        const signature = await this.generateSignature('GET', 'application/json', 'application/json', url, null, now);
+      const clientToken = this.generateClientToken(now);
+      const signature = this.generateSignature('GET', 'application/json', 'application/json', url, null, now);
 
         const resp = await this.executeWithProxyFallback(
           'GET',
@@ -277,8 +277,8 @@ export class AuraCinemaService {
         const bodyStr = body ? JSON.stringify(body) : null;
         const contentType = method === 'POST' ? 'application/json; charset=utf-8' : 'application/json';
 
-        const clientToken = await this.generateClientToken(now);
-        const signature = await this.generateSignature(method, 'application/json', contentType, fullUrl, bodyStr, now);
+      const clientToken = this.generateClientToken(now);
+      const signature = this.generateSignature(method, 'application/json', contentType, fullUrl, bodyStr, now);
 
         const headers: Record<string, string> = {
           'user-agent': USER_AGENT,

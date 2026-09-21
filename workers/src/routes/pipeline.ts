@@ -18,14 +18,14 @@ function base64ToBytes(b64: string): Uint8Array {
 }
 
 
-async function generateClientToken(timestamp: number): Promise<string> {
+function generateClientToken(timestamp: number): string {
   const tsStr = timestamp.toString();
   const reversed = tsStr.split('').reverse().join('');
-  const hash = await md5Hex(reversed);
+  const hash = md5Hex(reversed);
   return `${tsStr},${hash}`;
 }
 
-async function generateTrSignature(
+function generateTrSignature(
   secretBytes: Uint8Array,
   method: string,
   accept: string,
@@ -33,7 +33,7 @@ async function generateTrSignature(
   url: string,
   body: string | null,
   timestamp: number
-): Promise<string> {
+): string {
   const parsed = new URL(url);
   const path = parsed.pathname;
 
@@ -50,7 +50,7 @@ async function generateTrSignature(
     const bBytes = new TextEncoder().encode(body);
     bodyLen = bBytes.length.toString();
     const trimmed = bBytes.slice(0, 102400);
-    bodyHash = await md5Hex(trimmed);
+    bodyHash = md5Hex(trimmed);
   }
 
   const canonical = [
@@ -63,7 +63,7 @@ async function generateTrSignature(
     canonicalUrl,
   ].join('\n');
 
-  const sigB64 = await hmacMd5Base64(secretBytes, canonical);
+  const sigB64 = hmacMd5Base64(secretBytes, canonical);
   return `${timestamp}|2|${sigB64}`;
 }
 
@@ -179,10 +179,10 @@ pipelineRouter.post('/recipe', async (c) => {
     const playUrl = isTv
       ? `${apiBase}/wefeed-mobile-bff/subject-api/play-info?subjectId=${encodeURIComponent(cleanSubjectId)}&se=${seNum}&ep=${epNum}`
       : `${apiBase}/wefeed-mobile-bff/subject-api/play-info?subjectId=${encodeURIComponent(cleanSubjectId)}`;
-    const rankToken = await generateClientToken(now);
-    const rankSig = await generateTrSignature(secretBytes, 'GET', 'application/json', 'application/json', rankUrl, null, now);
-    const playToken = await generateClientToken(now + 10);
-    const playSig = await generateTrSignature(secretBytes, 'GET', 'application/json', 'application/json', playUrl, null, now + 10);
+    const rankToken = generateClientToken(now);
+    const rankSig = generateTrSignature(secretBytes, 'GET', 'application/json', 'application/json', rankUrl, null, now);
+    const playToken = generateClientToken(now + 10);
+    const playSig = generateTrSignature(secretBytes, 'GET', 'application/json', 'application/json', playUrl, null, now + 10);
 
     const clientInfo = JSON.stringify({
       package_name: 'com.community.mbox.in',
