@@ -19,6 +19,21 @@ export type ProviderId =
   | 'kitsuneanime'
   | 'onyx4k';
 
+/**
+ * Collapse any client-supplied provider label into its canonical wire id.
+ * App call sites hand over display names ("Aura Cinema"), so cache keys and
+ * provider gates must derive from one normalized form — otherwise a client's
+ * seed writes a key its own resolve can never read back.
+ */
+export function normalizeProviderId(provider?: string | null): ProviderId {
+  const slug = String(provider ?? '')
+    .toLowerCase()
+    .replace(/\s+/g, '');
+  // Unknown labels normalize best-effort and are rejected by each route's
+  // provider gate; the cast only carries the label into those comparisons.
+  return (slug || 'auracinema') as ProviderId;
+}
+
 export interface StreamHeader {
   [key: string]: string;
 }

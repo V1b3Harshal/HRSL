@@ -41,7 +41,7 @@ object EdgeCacheClient {
     ): List<StreamItem>? = withContext(Dispatchers.IO) {
         try {
             val payload = buildJsonObject {
-                put("provider", provider)
+                put("provider", provider.lowercase().trim())
                 put("id", id)
                 put("season", season)
                 put("episode", episode)

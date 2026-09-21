@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { Bindings, StreamResult } from '../types';
+import { Bindings, StreamResult, normalizeProviderId } from '../types';
 import { AuraCinemaService } from '../providers/auracinema';
 import { D1StreamStore, D1KVAdapter } from '../db/d1kv';
 
@@ -55,7 +55,8 @@ streamRouter.post('/resolve', async (c) => {
   }
 
   const { provider, id, season, episode } = body;
-  const cacheKey = `stream:${provider || 'auracinema'}:${id}:${season ?? 0}:${episode ?? 0}`;
+  const providerId = normalizeProviderId(provider);
+  const cacheKey = `stream:${providerId}:${id}:${season ?? 0}:${episode ?? 0}`;
 
   // 1. Check L1 Memory & L2 D1 Database Cache
   if (c.env.DB) {
@@ -81,8 +82,7 @@ streamRouter.post('/resolve', async (c) => {
   c.header('X-Cache-Status', 'MISS');
   let streams: StreamResult[] = [];
 
-  const rawProvider = (provider || 'auracinema').toLowerCase().trim();
-  const isAuraCinema = rawProvider === 'auracinema' || !provider;
+  const isAuraCinema = providerId === 'auracinema';
 
   if (isAuraCinema) {
     const aura = new AuraCinemaService(
@@ -124,7 +124,7 @@ streamRouter.post('/resolve', async (c) => {
     const d1StreamStore = new D1StreamStore(c.env.DB);
     await d1StreamStore.putStream(
       cacheKey,
-      provider || 'auracinema',
+      providerId,
       id,
       season ?? 0,
       episode ?? 0,
@@ -174,7 +174,8 @@ streamRouter.post('/seed', async (c) => {
     return c.json({ error: 'Missing required fields: id, streamUrl or streams' }, 400);
   }
 
-  const cacheKey = `stream:${body.provider || 'cncverse'}:${body.id}:${body.season ?? 0}:${body.episode ?? 0}`;
+  const providerId = normalizeProviderId(body.provider);
+  const cacheKey = `stream:${providerId}:${body.id}:${body.season ?? 0}:${body.episode ?? 0}`;
 
   // Parse epoch expiration from stream URL (e.g. ?in=...::1788859204::...)
   let ttl = 7200; // Default 2h fallback
@@ -210,7 +211,7 @@ streamRouter.post('/seed', async (c) => {
     const d1StreamStore = new D1StreamStore(c.env.DB);
     await d1StreamStore.putStream(
       cacheKey,
-      body.provider || 'cncverse',
+      providerId,
       body.id,
       body.season ?? 0,
       body.episode ?? 0,

@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
-import { Bindings, PipelineRecipe, ProviderId } from '../types';
-
+import { Bindings, PipelineRecipe, ProviderId, normalizeProviderId } from '../types';
+import { md5Hex, hmacMd5Base64 } from '../crypto/md5';
 export const pipelineRouter = new Hono<{ Bindings: Bindings }>();
 
 // AuraCinema signing primitives
@@ -17,31 +17,6 @@ function base64ToBytes(b64: string): Uint8Array {
   return bytes;
 }
 
-async function md5Hex(data: string | Uint8Array): Promise<string> {
-  const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
-  const hashBuffer = await crypto.subtle.digest('MD5', bytes);
-  return Array.from(new Uint8Array(hashBuffer))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-}
-
-async function hmacMd5Base64(keyBytes: Uint8Array, message: string): Promise<string> {
-  const cryptoKey = await crypto.subtle.importKey(
-    'raw',
-    keyBytes,
-    { name: 'HMAC', hash: 'MD5' },
-    false,
-    ['sign']
-  );
-  const msgBytes = new TextEncoder().encode(message);
-  const sigBuffer = await crypto.subtle.sign('HMAC', cryptoKey, msgBytes);
-  const bytes = new Uint8Array(sigBuffer);
-  let binary = '';
-  for (let i = 0; i < bytes.byteLength; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary);
-}
 
 async function generateClientToken(timestamp: number): Promise<string> {
   const tsStr = timestamp.toString();
@@ -178,7 +153,7 @@ pipelineRouter.post('/recipe', async (c) => {
     return c.json({ error: 'Missing required field: id' }, 400);
   }
 
-  const provider = body.provider || 'auracinema';
+  const provider = normalizeProviderId(body.provider);
   const secretBytes = base64ToBytes(DEFAULT_SECRET_B64);
   const now = Date.now();
 

@@ -2,7 +2,7 @@ import { MediaDetails, MediaEpisode, MediaSearchResult, StreamResult } from '../
 import { ProxyManager, ProxyEntry } from '../proxy/manager';
 import { fetchViaProxy } from '../proxy/tunnel';
 import type { D1KVAdapter } from '../db/d1kv';
-
+import { md5Hex, hmacMd5Base64 } from '../crypto/md5';
 const DEFAULT_SECRET_B64 = '76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O';
 const API_BASE_CANDIDATES = [
   'https://api3.aoneroom.com',
@@ -20,31 +20,6 @@ function base64ToBytes(b64: string): Uint8Array {
   return bytes;
 }
 
-async function md5Hex(data: string | Uint8Array): Promise<string> {
-  const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
-  const hashBuffer = await crypto.subtle.digest('MD5', bytes);
-  return Array.from(new Uint8Array(hashBuffer))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-}
-
-async function hmacMd5Base64(keyBytes: Uint8Array, message: string): Promise<string> {
-  const cryptoKey = await crypto.subtle.importKey(
-    'raw',
-    keyBytes,
-    { name: 'HMAC', hash: 'MD5' },
-    false,
-    ['sign']
-  );
-  const msgBytes = new TextEncoder().encode(message);
-  const sigBuffer = await crypto.subtle.sign('HMAC', cryptoKey, msgBytes);
-  const bytes = new Uint8Array(sigBuffer);
-  let binary = '';
-  for (let i = 0; i < bytes.byteLength; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary);
-}
 
 interface AuraCinemaApiResponse<T = Record<string, unknown>> {
   code: number;
@@ -220,22 +195,22 @@ export class AuraCinemaService {
         if (resp.status === 200) {
           return { status: resp.status, headers: resp.headers, text: resp.body };
         }
-      } catch (e) {
-        console.warn(`Proxy ${proxy.host}:${proxy.port} failed:`, e);
-      }
+    } catch (e) {
+      console.warn(`Proxy ${proxy.host}:${proxy.port} failed:`, e);
     }
-    // Direct fetch fallback if all proxies fail
-    const directResp = await fetch(url, {
-      method,
-      headers,
-      body: body || undefined,
-    });
-    return {
-      status: directResp.status,
-      headers: Object.fromEntries(directResp.headers.entries()),
-      text: await directResp.text(),
-    };
   }
+
+  const directResp = await fetch(url, {
+    method,
+    headers,
+    body: body || undefined,
+  });
+  return {
+    status: directResp.status,
+    headers: Object.fromEntries(directResp.headers.entries()),
+    text: await directResp.text(),
+  };
+}
 
   private async getGuestToken(): Promise<string> {
     const now = Date.now();
@@ -276,9 +251,10 @@ export class AuraCinemaService {
             }
           }
         }
-      } catch {}
+      } catch (e) {
+        console.error(`[AuraCinema] getGuestToken failed for base ${base}:`, e);
+      }
     }
-
     return '';
   }
 
