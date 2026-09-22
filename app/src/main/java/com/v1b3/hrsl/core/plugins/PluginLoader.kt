@@ -52,10 +52,10 @@ object PluginLoader {
     private var isLoading = false
     private val lock = Any()
 
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .build()
+    private val httpClient = EdgeSecurityConfig.createPinnedClient(
+        connectTimeoutSec = 10,
+        readTimeoutSec = 20
+    )
 
     fun loadAll(context: Context) {
         synchronized(lock) {

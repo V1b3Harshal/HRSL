@@ -215,7 +215,7 @@ app.onError((err, c) => {
   return c.json(
     {
       error: 'Internal Server Error',
-      message: err.message,
+      message: c.env.ENVIRONMENT === 'production' ? 'An unexpected error occurred.' : err.message,
     },
     500
   );

@@ -44,10 +44,10 @@ data class DynamicScraper(
 object DynamicScraperEngine {
     private const val TAG = "HRSL-DynamicScraperEngine"
     private val scrapers = ConcurrentHashMap<String, DynamicScraper>()
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .build()
+    private val httpClient = EdgeSecurityConfig.createPinnedClient(
+        connectTimeoutSec = 8,
+        readTimeoutSec = 15
+    )
 
     /**
      * Synchronizes latest encrypted scraper definitions from Cloudflare Worker.
