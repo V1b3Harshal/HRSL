@@ -50,34 +50,31 @@ class HrslApplication : Application(), ImageLoaderFactory {
         instance = this
         // Prioritize IPv4 over blackholed carrier IPv6 to avoid 10s socket timeouts
         System.setProperty("java.net.preferIPv4Stack", "true")
-        if (BuildConfig.IS_HARDENED_SECURITY) {
-            try {
-                val certHex = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-                    val signingInfo = packageManager.getPackageInfo(packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES).signingInfo
-                    val cert = signingInfo?.apkContentsSigners?.firstOrNull() ?: signingInfo?.signingCertificateHistory?.firstOrNull()
-                    cert?.toByteArray()?.let { bytes ->
-                        java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-                    }
-                } else {
-                    @Suppress("DEPRECATION")
-                    val cert = packageManager.getPackageInfo(packageName, android.content.pm.PackageManager.GET_SIGNATURES).signatures?.firstOrNull()
-                    cert?.toByteArray()?.let { bytes ->
-                        java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-                    }
+        // Pre-Flight Binary Anti-Modding Keystore Signature Integrity Verification
+        try {
+            val certHex = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                val signingInfo = packageManager.getPackageInfo(packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES).signingInfo
+                val cert = signingInfo?.apkContentsSigners?.firstOrNull() ?: signingInfo?.signingCertificateHistory?.firstOrNull()
+                cert?.toByteArray()?.let { bytes ->
+                    java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
                 }
+            } else {
+                @Suppress("DEPRECATION")
+                val cert = packageManager.getPackageInfo(packageName, android.content.pm.PackageManager.GET_SIGNATURES).signatures?.firstOrNull()
+                cert?.toByteArray()?.let { bytes ->
+                    java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+                }
+            }
 
-                val expectedCertSha256 = "3d31124d9d7e42c4d06c3b8b33b73e0fc20ffd77e80266ed566e8c428d24d588"
-                if (certHex == null || !certHex.equals(expectedCertSha256, ignoreCase = true)) {
-                    Log.e(TAG, "FATAL: Binary signature mismatch - modded/resigned APK detected")
-                    android.os.Process.killProcess(android.os.Process.myPid())
-                    kotlin.system.exitProcess(1)
-                }
-            } catch (_: Throwable) {
+            val expectedCertSha256 = "3d31124d9d7e42c4d06c3b8b33b73e0fc20ffd77e80266ed566e8c428d24d588"
+            if (certHex == null || !certHex.equals(expectedCertSha256, ignoreCase = true)) {
+                Log.e(TAG, "FATAL: Binary signature mismatch - modded/resigned APK detected")
                 android.os.Process.killProcess(android.os.Process.myPid())
                 kotlin.system.exitProcess(1)
             }
-        } else {
-            Log.d(TAG, "DEV MODE: Binary signature enforcement bypassed for debug/development.")
+        } catch (_: Throwable) {
+            android.os.Process.killProcess(android.os.Process.myPid())
+            kotlin.system.exitProcess(1)
         }
         // Enforce IPv4-first DNS on CloudStream's global NiceHttp client to permanently eliminate 10s carrier IPv6 timeouts
         try {

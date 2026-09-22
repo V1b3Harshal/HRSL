@@ -80,7 +80,6 @@ object AuthManager {
     private var cachedToken: String? = null
 
     fun isAuthenticated(): Boolean {
-        if (com.v1b3.hrsl.BuildConfig.DEV_BYPASS_AUTH) return true
         return _authState.value is AuthState.Authenticated
     }
     /**
@@ -133,12 +132,6 @@ object AuthManager {
      * Validates existing session credentials against Cloudflare Edge.
      */
     suspend fun checkAuth(context: Context): AuthState = withContext(Dispatchers.IO) {
-        if (com.v1b3.hrsl.BuildConfig.DEV_BYPASS_AUTH) {
-            val devState = AuthState.Authenticated("developer", Long.MAX_VALUE, "DEV-LOCAL-LICENSE")
-            _authState.value = devState
-            return@withContext devState
-        }
-
         _authState.value = AuthState.Loading
 
         val token = getEncryptedString(context, PREF_TOKEN)

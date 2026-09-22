@@ -130,11 +130,35 @@ object ProviderRegistry {
         }
     }
 
+    /**
+     * Strict catalog display ranking:
+     * 1. Netflix / Velvet (Desktop & Mobile)
+     * 2. Prime Video / Cobalt (Desktop & Mobile)
+     * 3. Hotstar / Solaris (Desktop & Mobile)
+     * 4. Fable+ / Disney+ (Desktop & Mobile)
+     * 5. Apex Action / Marvel (Desktop & Mobile)
+     * 6. Cosmos Galaxy / Star Wars (Desktop & Mobile)
+     * 7. ToonCraft Studio / Pixar (Desktop & Mobile)
+     * 8. Onyx 4K UHD Scraper
+     * 9. Aura Cinema (Global CDN / Regional)
+     * 10. Kitsune Anime
+     */
     fun getRank(rawName: String): Int {
-        val cfg = resolveConfig(rawName)
-        return cfg?.tier?.priority ?: 99
+        val n = rawName.lowercase().trim()
+        return when {
+            n.contains("netflix") || n.contains("velvet") -> if (n.endsWith("m")) 12 else 10
+            n.contains("prime") || n.contains("cobalt") -> if (n.endsWith("m")) 22 else 20
+            n.contains("hotstar") || n.contains("solaris") -> if (n.endsWith("m")) 32 else 30
+            n.contains("fable") || n.contains("disney") -> if (n.endsWith("m")) 42 else 40
+            n.contains("apex") || n.contains("marvel") -> if (n.endsWith("m")) 52 else 50
+            n.contains("cosmos") || n.contains("star wars") -> if (n.endsWith("m")) 62 else 60
+            n.contains("tooncraft") || n.contains("pixar") -> if (n.endsWith("m")) 72 else 70
+            n.contains("onyx") || n.contains("4k hdhub") || n.contains("fourkhdhub") -> 80
+            n.contains("aura") -> 90
+            n.contains("kitsune") || n.contains("piratexplay") -> 100
+            else -> 999
+        }
     }
-
     fun isOttBypassFilter(rawName: String): Boolean {
         return resolveConfig(rawName)?.isOttBypassFilter ?: false
     }

@@ -31,19 +31,12 @@ android {
                 "proguard-rules.pro"
             )
             signingConfig = signingConfigs.getByName("debug")
-            buildConfigField("Boolean", "IS_HARDENED_SECURITY", "true")
             buildConfigField("Boolean", "ENABLE_DEV_LOGGING", "false")
-            buildConfigField("Boolean", "DEV_BYPASS_AUTH", "false")
-            resValue("string", "app_name", "HRSL")
         }
         debug {
             isMinifyEnabled = false
-            applicationIdSuffix = ".debug"
-            versionNameSuffix = "-dev"
-            buildConfigField("Boolean", "IS_HARDENED_SECURITY", "false")
+            signingConfig = signingConfigs.getByName("debug")
             buildConfigField("Boolean", "ENABLE_DEV_LOGGING", "true")
-            buildConfigField("Boolean", "DEV_BYPASS_AUTH", "true")
-            resValue("string", "app_name", "HRSL Debug")
         }
     }
 
