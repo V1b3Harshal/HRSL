@@ -5,7 +5,12 @@ import type { D1KVAdapter } from '../db/d1kv';
 import { md5Hex, hmacMd5Base64 } from '../crypto/md5';
 const DEFAULT_SECRET_B64 = '76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O';
 const API_BASE_CANDIDATES = [
+  'https://api6.aoneroom.com',
+  'https://api5.aoneroom.com',
+  'https://api4.aoneroom.com',
+  'https://api4sg.aoneroom.com',
   'https://api3.aoneroom.com',
+  'https://api6sg.aoneroom.com',
   'https://apig.inmoviebox.com',
 ];
 const USER_AGENT =

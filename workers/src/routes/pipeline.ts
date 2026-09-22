@@ -158,7 +158,7 @@ pipelineRouter.post('/recipe', async (c) => {
   const now = Date.now();
 
   if (provider === 'auracinema') {
-    const apiBase = 'https://api3.aoneroom.com';
+    const apiBase = 'https://api6.aoneroom.com';
     let cleanSubjectId = body.id.trim();
     if (cleanSubjectId.includes('/')) {
       cleanSubjectId = cleanSubjectId.substring(cleanSubjectId.lastIndexOf('/') + 1);
@@ -179,9 +179,9 @@ pipelineRouter.post('/recipe', async (c) => {
     const playUrl = isTv
       ? `${apiBase}/wefeed-mobile-bff/subject-api/play-info?subjectId=${encodeURIComponent(cleanSubjectId)}&se=${seNum}&ep=${epNum}`
       : `${apiBase}/wefeed-mobile-bff/subject-api/play-info?subjectId=${encodeURIComponent(cleanSubjectId)}`;
-    const rankToken = generateClientToken(now);
+    const rankToken = `${now},${md5Hex(now.toString().split('').reverse().join(''))}`;
     const rankSig = generateTrSignature(secretBytes, 'GET', 'application/json', 'application/json', rankUrl, null, now);
-    const playToken = generateClientToken(now + 10);
+    const playToken = `${now + 10},${md5Hex((now + 10).toString().split('').reverse().join(''))}`;
     const playSig = generateTrSignature(secretBytes, 'GET', 'application/json', 'application/json', playUrl, null, now + 10);
 
     const clientInfo = JSON.stringify({
@@ -229,6 +229,8 @@ pipelineRouter.post('/recipe', async (c) => {
             'x-client-token': playToken,
             'x-tr-signature': playSig,
             'x-client-info': clientInfo,
+            Authorization: 'Bearer {$Authorization}',
+            'x-user-token': '{$Authorization}',
           },
         },
       ],

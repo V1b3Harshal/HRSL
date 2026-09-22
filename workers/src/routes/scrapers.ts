@@ -113,7 +113,7 @@ const SCRAPER_CATALOG: Record<string, DynamicScraperConfig> = {
     id: 'auracinema',
     version: 1,
     name: 'Aura Cinema Engine',
-    domains: ['api3.aoneroom.com', 'apig.inmoviebox.com'],
+    domains: ['api6.aoneroom.com', 'api5.aoneroom.com', 'api4.aoneroom.com', 'api3.aoneroom.com', 'apig.inmoviebox.com', 'macdn.aoneroom.com', 'bcdn.hakunaymatata.com'],
     requiresTurnstile: false,
     engineScript: `
       async function resolveStream(subjectId, season, episode) {

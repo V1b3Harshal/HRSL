@@ -163,18 +163,37 @@ object RecipeExecutor {
                     reqBuilder.get()
                 }
 
-                val respBody = httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                    resp.body?.string().orEmpty()
+            var respBody = ""
+            val respHeaders = mutableMapOf<String, String>()
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                respBody = resp.body?.string().orEmpty()
+                resp.headers.names().forEach { name ->
+                    respHeaders[name.lowercase()] = resp.headers[name].orEmpty()
                 }
+            }
 
-                // Extract any tokens or stream URLs defined for this step
-                val stepExtractions = recipe.extractions.filter { it.stepId == step.id }
-                for (extraction in stepExtractions) {
-                    val extractedValue = when (extraction.type) {
-                        "JSON_PATH" -> extractJsonPath(respBody, extraction.target)
-                        "REGEX" -> extractRegex(respBody, extraction.target)
+            // Extract any tokens or stream URLs defined for this step
+            val stepExtractions = recipe.extractions.filter { it.stepId == step.id }
+            for (extraction in stepExtractions) {
+                val extractedValue = if (extraction.target.startsWith("headers.")) {
+                    val headerName = extraction.target.removePrefix("headers.").lowercase()
+                    if (headerName.contains(".")) {
+                        val rootHeader = headerName.substringBefore(".")
+                        val subField = headerName.substringAfter(".")
+                        val headerVal = respHeaders[rootHeader]
+                        if (headerVal != null) {
+                            extractJsonPath(headerVal, subField)
+                        } else null
+                    } else {
+                        respHeaders[headerName]
+                    }
+                } else {
+                    when (extraction.type) {
+                        "json_path" -> extractJsonPath(respBody, extraction.target)
+                        "regex" -> extractRegex(respBody, extraction.target)
                         else -> null
                     }
+                }
 
                     if (!extractedValue.isNullOrBlank()) {
                         when (extraction.outputType) {
