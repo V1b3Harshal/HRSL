@@ -215,6 +215,7 @@ pipelineRouter.post('/recipe', async (c) => {
             'x-client-token': rankToken,
             'x-tr-signature': rankSig,
             'x-client-info': clientInfo,
+          'x-client-status': '0',
           },
         },
         {
@@ -229,6 +230,7 @@ pipelineRouter.post('/recipe', async (c) => {
             'x-client-token': playToken,
             'x-tr-signature': playSig,
             'x-client-info': clientInfo,
+          'x-client-status': '0',
             Authorization: 'Bearer {$Authorization}',
             'x-user-token': '{$Authorization}',
           },

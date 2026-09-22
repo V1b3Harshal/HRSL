@@ -109,37 +109,6 @@ const SCRAPER_CATALOG: Record<string, DynamicScraperConfig> = {
       }
     `
   },
-  auracinema: {
-    id: 'auracinema',
-    version: 1,
-    name: 'Aura Cinema Engine',
-    domains: ['api6.aoneroom.com', 'api5.aoneroom.com', 'api4.aoneroom.com', 'api3.aoneroom.com', 'apig.inmoviebox.com', 'macdn.aoneroom.com', 'bcdn.hakunaymatata.com'],
-    requiresTurnstile: false,
-    engineScript: `
-      async function resolveStream(subjectId, season, episode) {
-        const isTv = season > 0 || episode > 0;
-        const url = isTv
-          ? "https://api3.aoneroom.com/wefeed-mobile-bff/subject-api/play-info?subjectId=" + encodeURIComponent(subjectId) + "&se=" + season + "&ep=" + episode
-          : "https://api3.aoneroom.com/wefeed-mobile-bff/subject-api/play-info?subjectId=" + encodeURIComponent(subjectId);
-        
-        const resp = await http.get(url, {
-          "user-agent": "com.community.mbox.in/50020042 (Linux; U; Android 16)",
-          "accept": "application/json"
-        });
-        
-        const data = JSON.parse(resp.body);
-        const streams = data?.data?.streams || [];
-        if (streams.length > 0 && streams[0].url) {
-          return {
-            url: streams[0].url,
-            quality: 1080,
-            isM3u8: streams[0].url.includes('.m3u8')
-          };
-        }
-        return null;
-      }
-    `
-  }
 };
 
 /**

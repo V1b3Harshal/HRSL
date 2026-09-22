@@ -238,12 +238,12 @@ export class AuraCinemaService {
             'content-type': 'application/json',
             connection: 'keep-alive',
             'x-client-token': clientToken,
-            'x-tr-signature': signature,
-            'x-client-info': this.getClientInfo(),
-          },
-          null
-        );
-
+          'x-tr-signature': signature,
+          'x-client-info': this.getClientInfo(),
+          'x-client-status': '0',
+        },
+        null
+      );
         if (resp.status === 200) {
           const xUser = resp.headers['x-user'];
           if (xUser) {
@@ -295,9 +295,11 @@ export class AuraCinemaService {
           'x-client-info': this.getClientInfo(),
         };
 
-        if (token) {
-          headers['Authorization'] = `Bearer ${token}`;
-        }
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+      headers['x-user-token'] = token;
+    }
+    headers['x-client-status'] = '0';
 
         const resp = await this.executeWithProxyFallback(method, fullUrl, headers, bodyStr);
 

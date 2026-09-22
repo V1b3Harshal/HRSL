@@ -18,6 +18,8 @@ object RecipeExecutor {
     private val EDGE_BASE = "https://${EdgeSecurityConfig.EDGE_HOSTNAME}"
 
     private val httpClient = EdgeSecurityConfig.createPinnedClient(8, 12)
+    @Volatile private var cachedAuraGuestToken: String? = null
+    @Volatile private var cachedAuraTokenTime: Long = 0L
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -139,7 +141,17 @@ object RecipeExecutor {
         val extractedState = mutableMapOf<String, String>()
         var finalStreamUrl: String? = null
 
+        if (recipe.provider == "auracinema") {
+            val now = System.currentTimeMillis()
+            val token = cachedAuraGuestToken
+            if (token != null && now - cachedAuraTokenTime < 3600_000L) {
+                extractedState["Authorization"] = token
+            }
+        }
         for (step in recipe.steps) {
+            if (step.id == "step_auth" && extractedState.containsKey("Authorization")) {
+                continue
+            }
             try {
                 var url = step.url
                 extractedState.forEach { (k, v) ->
@@ -204,6 +216,10 @@ object RecipeExecutor {
                             "AUTH_HEADER" -> {
                                 val key = extraction.headerKey ?: "Authorization"
                                 extractedState[key] = extractedValue
+                            if (recipe.provider == "auracinema") {
+                                cachedAuraGuestToken = extractedValue
+                                cachedAuraTokenTime = System.currentTimeMillis()
+                            }
                             }
                             "NEXT_URL" -> {
                                 extractedState["next_url"] = extractedValue
