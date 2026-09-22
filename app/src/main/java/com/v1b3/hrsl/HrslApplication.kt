@@ -40,11 +40,12 @@ class HrslApplication : Application(), ImageLoaderFactory {
                     .readTimeout(8, TimeUnit.SECONDS)
                     .build()
             }
-            .respectCacheHeaders(false)
+            .components {
+                add(com.v1b3.hrsl.core.image.WsrvImageInterceptor())
+            }
             .crossfade(true)
             .build()
     }
-
     override fun onCreate() {
         super.onCreate()
         instance = this
