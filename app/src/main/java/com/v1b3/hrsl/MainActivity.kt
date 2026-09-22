@@ -455,17 +455,20 @@ class MainActivity : AppCompatActivity() {
                 ?: uri.getQueryParameter("token")
                 ?: uri.getQueryParameter("session_token")
                 ?: uri.getQueryParameter("ticket")
-            val referral = uri.getQueryParameter("ref")
-            if (!token.isNullOrBlank()) {
-                lifecycleScope.launch {
-                    val res = AuthManager.exchangeClerk(this@MainActivity, token, referral)
-                    if (res is AuthManager.ActivationResult.Success) {
-                        withContext(Dispatchers.IO) {
-                            PluginLoader.loadAll(this@MainActivity)
-                        }
+        val referral = uri.getQueryParameter("ref")
+        // Validate token format: only alphanumeric and common base64/JWT characters allowed
+        val isValidTokenFormat = !token.isNullOrBlank() && token.length in 16..2048 && token.all { it.isLetterOrDigit() || it in "-_.~+" }
+        if (isValidTokenFormat) {
+            intent.data = null
+            lifecycleScope.launch {
+                val res = AuthManager.exchangeClerk(this@MainActivity, token, referral)
+                if (res is AuthManager.ActivationResult.Success) {
+                    withContext(Dispatchers.IO) {
+                        PluginLoader.loadAll(this@MainActivity)
                     }
                 }
             }
         }
     }
+}
 }

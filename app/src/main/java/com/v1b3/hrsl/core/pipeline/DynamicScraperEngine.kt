@@ -167,12 +167,23 @@ object DynamicScraperEngine {
         class ScriptBridge {
             @JavascriptInterface
             fun httpGet(url: String, headersJson: String): String {
+                // Security: Domain allowlist enforcement on sandboxed bridge
+                val parsedUri = try { java.net.URI(url) } catch (_: Throwable) { null }
+                val host = parsedUri?.host?.lowercase() ?: ""
+                val isPermitted = scraper.domains.any { d -> host == d.lowercase() || host.endsWith(".${d.lowercase()}") }
+                if (!isPermitted) {
+                    Log.w(TAG, "Blocked unauthorized bridge SSRF attempt to $url")
+                    return JSONObject().apply {
+                        put("status", 403)
+                        put("body", "Access to host '$host' is forbidden by scraper security policy.")
+                    }.toString()
+                }
+
                 val reqBuilder = Request.Builder().url(url)
                 val cookieHeader = cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
                 if (cookieHeader.isNotBlank()) {
                     reqBuilder.header("Cookie", cookieHeader)
                 }
-
                 try {
                     val hObj = JSONObject(headersJson)
                     hObj.keys().forEach { k ->
@@ -232,7 +243,7 @@ object DynamicScraperEngine {
 
             (async function() {
                 try {
-                    const res = await resolveStream("${mediaId.replace("\"", "\\\"")}", $season, $episode);
+                    const res = await resolveStream(${JSONObject.quote(mediaId)}, $season, $episode);
                     if (res) {
                         _bridge.onResult(JSON.stringify(res));
                     } else {
