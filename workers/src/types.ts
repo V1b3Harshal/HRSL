@@ -7,7 +7,9 @@ export interface Bindings {
   ADMIN_SECRET?: string;
   JWT_SECRET?: string;
   CLERK_SECRET_KEY?: string;
-  CLERK_PUBLISHABLE_KEY?: string;
+  CLERK_PUBLISHABLE_KEY: string;
+  TURNSTILE_SECRET_KEY?: string;
+  TURNSTILE_SITE_KEY?: string;
 }
 
 export type ProviderId =

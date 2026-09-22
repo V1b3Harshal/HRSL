@@ -782,11 +782,49 @@ authRouter.post('/otp/send', async (c) => {
     return c.json({ success: false, code: 'SERVER_MISCONFIG', error: 'Database not bound' }, 500);
   }
 
-  let body: { email?: string; deviceId?: string; deviceMeta?: string };
+  let body: { email?: string; deviceId?: string; deviceMeta?: string; turnstileToken?: string };
   try {
     body = await c.req.json();
   } catch {
     return c.json({ success: false, code: 'INVALID_PAYLOAD', error: 'Malformed JSON payload' }, 400);
+  }
+
+  // Verify Cloudflare Turnstile human challenge token
+  const turnstileToken = (body.turnstileToken || '').trim();
+  if (!turnstileToken) {
+    return c.json({
+      success: false,
+      code: 'TURNSTILE_REQUIRED',
+      error: 'Security challenge required. Please complete verification.'
+    }, 403);
+  }
+
+  const turnstileSecret = c.env.TURNSTILE_SECRET_KEY || '1x0000000000000000000000000000000AA';
+  try {
+    const cfVerifyResp = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        secret: turnstileSecret,
+        response: turnstileToken,
+        remoteip: c.req.header('CF-Connecting-IP') || ''
+      })
+    });
+    const cfData: any = await cfVerifyResp.json();
+    if (!cfData.success) {
+      return c.json({
+        success: false,
+        code: 'TURNSTILE_FAILED',
+        error: 'Security verification failed. Please try again.'
+      }, 403);
+    }
+  } catch (err: unknown) {
+    console.error('Turnstile verification error:', err);
+    return c.json({
+      success: false,
+      code: 'TURNSTILE_ERROR',
+      error: 'Security verification temporarily unavailable'
+    }, 500);
   }
 
   const rawEmail = (body.email || '').trim().toLowerCase();

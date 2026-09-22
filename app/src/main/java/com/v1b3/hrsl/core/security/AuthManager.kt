@@ -395,7 +395,7 @@ object AuthManager {
     /**
      * Dispatches a 6-digit Email OTP via the Edge API & Clerk.
      */
-    suspend fun sendOtp(context: Context, email: String): OtpSendResult = withContext(Dispatchers.IO) {
+    suspend fun sendOtp(context: Context, email: String, turnstileToken: String? = null): OtpSendResult = withContext(Dispatchers.IO) {
         val trimmedEmail = email.trim().lowercase()
         val err = validateGmail(trimmedEmail)
         if (err != null) {
@@ -410,6 +410,9 @@ object AuthManager {
                 put("email", trimmedEmail)
                 put("deviceId", deviceId)
                 put("deviceMeta", "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})")
+                if (!turnstileToken.isNullOrBlank()) {
+                    put("turnstileToken", turnstileToken)
+                }
             }
 
             val request = Request.Builder()

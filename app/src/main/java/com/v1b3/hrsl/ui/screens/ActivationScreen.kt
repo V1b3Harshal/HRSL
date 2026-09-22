@@ -56,6 +56,7 @@ fun ActivationScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var infoMessage by remember { mutableStateOf<String?>(null) }
     var resendCooldown by remember { mutableIntStateOf(0) }
+    var turnstileToken by remember { mutableStateOf<String?>(null) }
 
     // Resend countdown timer
     LaunchedEffect(resendCooldown) {
@@ -171,7 +172,7 @@ fun ActivationScreen(
                                 isLoading = true
                                 errorMessage = null
                                 coroutineScope.launch {
-                                    val res = AuthManager.sendOtp(context, email)
+                    val res = AuthManager.sendOtp(context, email, turnstileToken)
                                     isLoading = false
                                     when (res) {
                                         is AuthManager.OtpSendResult.Success -> {
@@ -200,6 +201,18 @@ fun ActivationScreen(
                     shape = RoundedCornerShape(12.dp)
                 )
 
+            // Cloudflare Turnstile Verification Widget
+            Spacer(modifier = Modifier.height(14.dp))
+            com.v1b3.hrsl.ui.components.TurnstileWidget(
+                onTokenReceived = { token ->
+                    turnstileToken = token
+                    errorMessage = null
+                },
+                onError = { err ->
+                    errorMessage = "Verification error: $err"
+                }
+            )
+            Spacer(modifier = Modifier.height(14.dp))
                 Button(
                     onClick = {
                         val validationErr = AuthManager.validateGmail(email)
@@ -216,7 +229,7 @@ fun ActivationScreen(
                         errorMessage = null
 
                         coroutineScope.launch {
-                            val res = AuthManager.sendOtp(context, email)
+                    val res = AuthManager.sendOtp(context, email, turnstileToken)
                             isLoading = false
                             when (res) {
                                 is AuthManager.OtpSendResult.Success -> {
@@ -443,7 +456,7 @@ fun ActivationScreen(
                                 isLoading = true
                                 errorMessage = null
                                 coroutineScope.launch {
-                                    val res = AuthManager.sendOtp(context, email)
+                    val res = AuthManager.sendOtp(context, email, turnstileToken)
                                     isLoading = false
                                     when (res) {
                                         is AuthManager.OtpSendResult.Success -> {
