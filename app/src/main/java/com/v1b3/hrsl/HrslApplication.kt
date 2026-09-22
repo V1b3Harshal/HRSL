@@ -17,6 +17,17 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 class HrslApplication : Application(), ImageLoaderFactory {
     companion object {
+    private val CERT_ENC = byteArrayOf((0xbc).toByte(), (0x72).toByte(), (0xf7).toByte(), (0x4d).toByte(), (0xc1).toByte(), (0x90).toByte(), (0x8d).toByte(), (0x58).toByte(), (0x45).toByte(), (0x73).toByte(), (0xbe).toByte(), (0x8a).toByte(), (0x3f).toByte(), (0xb2).toByte(), (0x5f).toByte(), (0xa7).toByte(), (0xd7).toByte(), (0x53).toByte(), (0x65).toByte(), (0x4d).toByte(), (0xf9).toByte(), (0xef).toByte(), (0x46).toByte(), (0xf8).toByte(), (0xac).toByte(), (0xb1).toByte(), (0x49).toByte(), (0x42).toByte(), (0x27).toByte(), (0x3b).toByte(), (0xea).toByte(), (0x93).toByte(), (0x47).toByte(), (0x6b).toByte(), (0x49).toByte(), (0x81).toByte(), (0xbd).toByte(), (0x16).toByte(), (0x79).toByte(), (0xa2).toByte(), (0x11).toByte(), (0x54).toByte(), (0x2a).toByte(), (0xc7).toByte(), (0xee).toByte(), (0xea).toByte(), (0xa6).toByte(), (0xf8).toByte(), (0x3f).toByte(), (0xe8).toByte(), (0x1b).toByte(), (0xbc).toByte(), (0x6e).toByte(), (0x3a).toByte(), (0x22).toByte(), (0x21).toByte(), (0x0c).toByte(), (0xbf).toByte(), (0x70).toByte(), (0xa8).toByte(), (0x5b).toByte(), (0xa4).toByte(), (0xe0).toByte(), (0xdb).toByte())
+    private val CERT_M1 = byteArrayOf((0x3b).toByte(), (0xff).toByte(), (0xf6).toByte(), (0x1e).toByte(), (0x9c).toByte(), (0xb4).toByte(), (0x28).toByte(), (0x69).toByte(), (0xe4).toByte(), (0xc2).toByte(), (0x73).toByte(), (0x8e).toByte(), (0x46).toByte(), (0x8e).toByte(), (0xed).toByte(), (0x2d).toByte(), (0x93).toByte(), (0xab).toByte(), (0x0a).toByte(), (0x37).toByte(), (0x5b).toByte(), (0xa2).toByte(), (0x46).toByte(), (0x78).toByte(), (0xd5).toByte(), (0x89).toByte(), (0xb3).toByte(), (0x9b).toByte(), (0x6e).toByte(), (0x84).toByte(), (0xbe).toByte(), (0x8a).toByte(), (0xac).toByte(), (0x19).toByte(), (0x21).toByte(), (0xfe).toByte(), (0x14).toByte(), (0x1f).toByte(), (0x1c).toByte(), (0xe6).toByte(), (0xa9).toByte(), (0x7a).toByte(), (0xa4).toByte(), (0x90).toByte(), (0xbb).toByte(), (0x5b).toByte(), (0x89).toByte(), (0x38).toByte(), (0xe2).toByte(), (0xf5).toByte(), (0x14).toByte(), (0x81).toByte(), (0x11).toByte(), (0xb3).toByte(), (0x35).toByte(), (0x44).toByte(), (0x33).toByte(), (0x50).toByte(), (0xa3).toByte(), (0x0e).toByte(), (0xfb).toByte(), (0xdb).toByte(), (0x1d).toByte(), (0x4e).toByte())
+    private val CERT_M2 = byteArrayOf((0xb4).toByte(), (0xe9).toByte(), (0x32).toByte(), (0x62).toByte(), (0x6c).toByte(), (0x16).toByte(), (0x91).toByte(), (0x55).toByte(), (0x98).toByte(), (0xd5).toByte(), (0xfa).toByte(), (0x61).toByte(), (0x4d).toByte(), (0x0e).toByte(), (0xd1).toByte(), (0xbe).toByte(), (0x20).toByte(), (0xc8).toByte(), (0x59).toByte(), (0x19).toByte(), (0x91).toByte(), (0x2f).toByte(), (0x38).toByte(), (0xe2).toByte(), (0x4a).toByte(), (0x0b).toByte(), (0x98).toByte(), (0xee).toByte(), (0x7a).toByte(), (0xda).toByte(), (0x64).toByte(), (0x7f).toByte(), (0x88).toByte(), (0x40).toByte(), (0x58).toByte(), (0x19).toByte(), (0xcf).toByte(), (0x6d).toByte(), (0x52).toByte(), (0x73).toByte(), (0xdd).toByte(), (0x16).toByte(), (0xbe).toByte(), (0x65).toByte(), (0x63).toByte(), (0x87).toByte(), (0x4a).toByte(), (0xa4).toByte(), (0xe8).toByte(), (0x2b).toByte(), (0x39).toByte(), (0x58).toByte(), (0x47).toByte(), (0xea).toByte(), (0x23).toByte(), (0x57).toByte(), (0x07).toByte(), (0x8b).toByte(), (0xe1).toByte(), (0x92).toByte(), (0xc4).toByte(), (0x4a).toByte(), (0xc5).toByte(), (0xad).toByte())
+
+    private fun getExpectedCertHash(): String {
+        val bytes = ByteArray(CERT_ENC.size)
+        for (i in bytes.indices) {
+            bytes[i] = (CERT_ENC[i].toInt() xor CERT_M1[i].toInt() xor CERT_M2[i].toInt()).toByte()
+        }
+        return String(bytes, Charsets.US_ASCII)
+    }
         private const val TAG = "HRSL"
         lateinit var instance: HrslApplication
             private set
@@ -68,7 +79,7 @@ class HrslApplication : Application(), ImageLoaderFactory {
                 }
             }
 
-            val expectedCertSha256 = "3d31124d9d7e42c4d06c3b8b33b73e0fc20ffd77e80266ed566e8c428d24d588"
+            val expectedCertSha256 = getExpectedCertHash()
             if (certHex == null || !certHex.equals(expectedCertSha256, ignoreCase = true)) {
                 Log.e(TAG, "FATAL: Binary signature mismatch - modded/resigned APK detected")
                 android.os.Process.killProcess(android.os.Process.myPid())

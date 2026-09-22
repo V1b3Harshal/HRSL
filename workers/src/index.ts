@@ -12,6 +12,7 @@ import { authRouter } from './routes/auth';
 import { adminRouter } from './routes/admin';
 import { scraperRouter } from './routes/scrapers';
 import { pluginRouter } from './routes/plugins';
+import { subtitleRouter } from './routes/subtitles';
 import { fetchViaProxy } from './proxy/tunnel';
 import { runProxyHealthCheck } from './proxy/checker';
 import { D1KVAdapter, D1StreamStore } from './db/d1kv';
@@ -207,6 +208,7 @@ app.route('/api/v1/feed', feedRouter);
 app.route('/api/v1/imdb', imdbRouter);
 app.route('/api/v1/scrapers', scraperRouter);
 app.route('/api/v1/plugins', pluginRouter);
+app.route('/api/v1/subtitles', subtitleRouter);
 
 // Fallbacks
 app.notFound((c) => c.json({ error: 'Route not found' }, 404));

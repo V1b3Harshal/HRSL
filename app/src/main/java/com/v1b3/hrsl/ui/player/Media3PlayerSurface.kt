@@ -121,32 +121,19 @@ private fun buildStreamMediaSource(
     val isGoogleUserContent = item.url.contains("googleusercontent", ignoreCase = true) ||
             item.url.contains("drive.google.com", ignoreCase = true)
 
-    val isNetmirror = item.url.contains("net52.cc", ignoreCase = true) ||
-            item.url.contains("netmirror", ignoreCase = true) ||
-            item.headers.any { it.value.contains("net52.cc", ignoreCase = true) }
-
-    // 1. Inject NetMirror cookies ONLY for net52.cc/NetMirror streams
-    if (isNetmirror) {
-        try {
-            val netmirrorCookies = android.webkit.CookieManager.getInstance().getCookie("https://net52.cc")
-            val streamCookies = android.webkit.CookieManager.getInstance().getCookie(item.url)
-            val combined = listOfNotNull(netmirrorCookies, streamCookies)
-                .filter { it.isNotBlank() }
-                .joinToString("; ")
-            if (combined.isNotBlank()) {
-                val existing = mergedHeaders["Cookie"] ?: mergedHeaders["cookie"]
-                mergedHeaders["Cookie"] = if (existing != null) "$existing; $combined" else combined
-            }
-        } catch (_: Throwable) {}
-    } else if (!isGoogleUserContent) {
-        // For Aura Cinema and other third-party CDNs (CloudFront), preserve signed cookies untampered
-        try {
-            val streamCookies = android.webkit.CookieManager.getInstance().getCookie(item.url)
-            if (!streamCookies.isNullOrBlank() && !mergedHeaders.containsKey("Cookie") && !mergedHeaders.containsKey("cookie")) {
-                mergedHeaders["Cookie"] = streamCookies
-            }
-        } catch (_: Throwable) {}
-    }
+        if (!isGoogleUserContent) {
+            try {
+                val streamCookies = android.webkit.CookieManager.getInstance().getCookie(item.url)
+                if (!streamCookies.isNullOrBlank()) {
+                    val existing = mergedHeaders["Cookie"] ?: mergedHeaders["cookie"]
+                    if (existing == null) {
+                        mergedHeaders["Cookie"] = streamCookies
+                    } else if (!existing.contains(streamCookies)) {
+                        mergedHeaders["Cookie"] = "$existing; $streamCookies"
+                    }
+                }
+            } catch (_: Throwable) {}
+        }
 
     // Google CDN Security Sanitization:
     // Strip Referer and Cookie completely so Google direct download signatures are not rejected with 403.
@@ -198,12 +185,12 @@ private fun buildStreamMediaSource(
                 reqUrl
             }
             val builder = if (secureUrl != reqUrl) req.newBuilder().url(secureUrl) else req.newBuilder()
-            val urlStr = secureUrl.toString()
-            if (isNetmirror && urlStr.contains(".m3u8")) {
-                val currentCookie = req.header("Cookie") ?: ""
-                val newCookie = if (currentCookie.isBlank()) "hd=on" else if (!currentCookie.contains("hd=on")) "$currentCookie; hd=on" else currentCookie
-                builder.header("Cookie", newCookie)
-            }
+                val urlStr = secureUrl.toString()
+                if (urlStr.contains(".m3u8")) {
+                    val currentCookie = req.header("Cookie").orEmpty()
+                    val newCookie = if (currentCookie.isBlank()) "hd=on" else if (!currentCookie.contains("hd=on")) "$currentCookie; hd=on" else currentCookie
+                    builder.header("Cookie", newCookie)
+                }
             chain.proceed(builder.build())
         }
         .build()

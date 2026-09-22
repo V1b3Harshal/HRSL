@@ -6,9 +6,9 @@
             <certificates src="system" />
         </trust-anchors>
     </domain-config>
-    <base-config cleartextTrafficPermitted="true">
+    <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
-            <!-- Trust strictly verified system CA certificates; reject user-installed MITM certs -->
+            <!-- Trust strictly verified system certificates; reject user-installed MITM certs -->
             <certificates src="system" />
         </trust-anchors>
     </base-config>

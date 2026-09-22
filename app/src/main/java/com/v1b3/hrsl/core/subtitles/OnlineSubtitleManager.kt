@@ -28,12 +28,12 @@ data class OnlineSubtitle(
 
 object OnlineSubtitleManager {
     private const val TAG = "HRSL-OnlineSubtitles"
-    private const val API_URL = "https://api.subsource.net/v1"
+    private val API_URL = "https://${com.v1b3.hrsl.core.security.EdgeSecurityConfig.EDGE_HOSTNAME}/api/v1/subtitles"
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .build()
+    private val client = com.v1b3.hrsl.core.security.EdgeSecurityConfig.createPinnedClient(connectTimeoutSec = 8, readTimeoutSec = 15)
+
+
+
 
     /**
      * Search available subtitles for a title, supporting TV series formats (e.g. "The Night Agent S01E02")
@@ -75,7 +75,7 @@ object OnlineSubtitleManager {
                             }.toString()
 
                             val req = Request.Builder()
-                                .url("$API_URL/movie/search")
+                .url("$API_URL/search")
                                 .post(jsonBody.toRequestBody("application/json".toMediaType()))
                                 .build()
 
