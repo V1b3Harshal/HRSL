@@ -40,52 +40,41 @@ object ProviderRegistry {
 
     // Master canonical list in strict user priority ranking order
     val RANKED_PROVIDERS = listOf(
-        // Rank 1: Mobile Network -> Velvet & Elements (Mobile)
-        ProviderConfig("velvetm", "Velvet Turbo", Color(0xFFE50914), ProviderTier.MOBILE_MIRRORS, "1080p Turbo · Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
-        ProviderConfig("cobaltm", "Cobalt Turbo", Color(0xFF00A8E1), ProviderTier.MOBILE_MIRRORS, "1080p Turbo · Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
-        ProviderConfig("solarism", "Solaris Turbo", Color(0xFF0084FF), ProviderTier.MOBILE_MIRRORS, "1080p Turbo · Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
-        ProviderConfig("fablem", "Fable+ Turbo", Color(0xFF113CCF), ProviderTier.MOBILE_MIRRORS, "1080p Turbo · Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
-        ProviderConfig("apexherom", "Apex Hero", Color(0xFFE23636), ProviderTier.MOBILE_MIRRORS, "1080p Turbo · Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
-        ProviderConfig("cosmosm", "Cosmos Turbo", Color(0xFFFFE81F), ProviderTier.MOBILE_MIRRORS, "1080p Turbo · Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
-        ProviderConfig("tooncraftm", "ToonCraft Turbo", Color(0xFF4FC3F7), ProviderTier.MOBILE_MIRRORS, "1080p Turbo · Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
+    // Rank 1: Mobile Network Fast OTT Mirrors
+    ProviderConfig("velvetm", "Netflix (Fast)", Color(0xFFE50914), ProviderTier.MOBILE_MIRRORS, "1080p Fast Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
+    ProviderConfig("cobaltm", "Prime Video (Fast)", Color(0xFF00A8E1), ProviderTier.MOBILE_MIRRORS, "1080p Fast Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
+    ProviderConfig("solarism", "Hotstar (Fast)", Color(0xFF0084FF), ProviderTier.MOBILE_MIRRORS, "1080p Fast Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
+    ProviderConfig("fablem", "Disney+ (Fast)", Color(0xFF113CCF), ProviderTier.MOBILE_MIRRORS, "1080p Fast Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
+    ProviderConfig("apexherom", "Marvel (Fast)", Color(0xFFE23636), ProviderTier.MOBILE_MIRRORS, "1080p Fast Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
+    ProviderConfig("cosmosm", "Star Wars (Fast)", Color(0xFFFFE81F), ProviderTier.MOBILE_MIRRORS, "1080p Fast Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
+    ProviderConfig("tooncraftm", "Pixar (Fast)", Color(0xFF4FC3F7), ProviderTier.MOBILE_MIRRORS, "1080p Fast Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
 
-        // Backward-compatible keys for Rank 1
-        ProviderConfig("netflixm", "Velvet Turbo", Color(0xFFE50914), ProviderTier.MOBILE_MIRRORS, "1080p Turbo · Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
-        ProviderConfig("primevideom", "Cobalt Turbo", Color(0xFF00A8E1), ProviderTier.MOBILE_MIRRORS, "1080p Turbo · Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
-        ProviderConfig("hotstarm", "Solaris Turbo", Color(0xFF0084FF), ProviderTier.MOBILE_MIRRORS, "1080p Turbo · Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
-        ProviderConfig("disneym", "Fable+ Turbo", Color(0xFF113CCF), ProviderTier.MOBILE_MIRRORS, "1080p Turbo · Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
-        ProviderConfig("marvelm", "Apex Hero", Color(0xFFE23636), ProviderTier.MOBILE_MIRRORS, "1080p Turbo · Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
-        ProviderConfig("star warsm", "Cosmos Turbo", Color(0xFFFFE81F), ProviderTier.MOBILE_MIRRORS, "1080p Turbo · Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
-        ProviderConfig("pixarm", "ToonCraft Turbo", Color(0xFF4FC3F7), ProviderTier.MOBILE_MIRRORS, "1080p Turbo · Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
+    // Backward-compatible keys for Rank 1
+    ProviderConfig("netflixm", "Netflix (Fast)", Color(0xFFE50914), ProviderTier.MOBILE_MIRRORS, "1080p Fast Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
+    ProviderConfig("primevideom", "Prime Video (Fast)", Color(0xFF00A8E1), ProviderTier.MOBILE_MIRRORS, "1080p Fast Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
+    ProviderConfig("hotstarm", "Hotstar (Fast)", Color(0xFF0084FF), ProviderTier.MOBILE_MIRRORS, "1080p Fast Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
+    ProviderConfig("disneym", "Disney+ (Fast)", Color(0xFF113CCF), ProviderTier.MOBILE_MIRRORS, "1080p Fast Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
+    ProviderConfig("marvelm", "Marvel (Fast)", Color(0xFFE23636), ProviderTier.MOBILE_MIRRORS, "1080p Fast Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
+    ProviderConfig("star warsm", "Star Wars (Fast)", Color(0xFFFFE81F), ProviderTier.MOBILE_MIRRORS, "1080p Fast Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
+    ProviderConfig("pixarm", "Pixar (Fast)", Color(0xFF4FC3F7), ProviderTier.MOBILE_MIRRORS, "1080p Fast Direct Stream", edgeSupported = true, isOttBypassFilter = true, isMobile = true),
 
-        // Rank 2: Desktop Network -> Velvet & Elements (Master)
-        ProviderConfig("velvet", "Velvet Master", Color(0xFFE50914), ProviderTier.DESKTOP_MIRRORS, "1080p Master · Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
-        ProviderConfig("cobalt", "Cobalt Master", Color(0xFF00A8E1), ProviderTier.DESKTOP_MIRRORS, "1080p Master · Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
-        ProviderConfig("solaris", "Solaris Master", Color(0xFF0084FF), ProviderTier.DESKTOP_MIRRORS, "1080p Master · Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
-        ProviderConfig("fable", "Fable+ Master", Color(0xFF113CCF), ProviderTier.DESKTOP_MIRRORS, "1080p Master · Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
-        ProviderConfig("apexhero", "Apex Action", Color(0xFFE23636), ProviderTier.DESKTOP_MIRRORS, "1080p Master · Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
-        ProviderConfig("cosmos", "Cosmos Galaxy", Color(0xFFFFE81F), ProviderTier.DESKTOP_MIRRORS, "1080p Master · Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
-        ProviderConfig("tooncraft", "ToonCraft Studio", Color(0xFF4FC3F7), ProviderTier.DESKTOP_MIRRORS, "1080p Master · Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
+    // Rank 2: Desktop Network Origin Streams
+    ProviderConfig("velvet", "Netflix", Color(0xFFE50914), ProviderTier.DESKTOP_MIRRORS, "1080p Master Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
+    ProviderConfig("cobalt", "Prime Video", Color(0xFF00A8E1), ProviderTier.DESKTOP_MIRRORS, "1080p Master Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
+    ProviderConfig("solaris", "Hotstar", Color(0xFF0084FF), ProviderTier.DESKTOP_MIRRORS, "1080p Master Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
+    ProviderConfig("fable", "Disney+", Color(0xFF113CCF), ProviderTier.DESKTOP_MIRRORS, "1080p Master Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
+    ProviderConfig("apexhero", "Marvel", Color(0xFFE23636), ProviderTier.DESKTOP_MIRRORS, "1080p Master Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
+    ProviderConfig("cosmos", "Star Wars", Color(0xFFFFE81F), ProviderTier.DESKTOP_MIRRORS, "1080p Master Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
+    ProviderConfig("tooncraft", "Pixar", Color(0xFF4FC3F7), ProviderTier.DESKTOP_MIRRORS, "1080p Master Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
 
-        // Backward-compatible keys for Rank 2
-        ProviderConfig("netflix", "Velvet Master", Color(0xFFE50914), ProviderTier.DESKTOP_MIRRORS, "1080p Master · Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
-        ProviderConfig("prime video", "Cobalt Master", Color(0xFF00A8E1), ProviderTier.DESKTOP_MIRRORS, "1080p Master · Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
-        ProviderConfig("hotstar", "Solaris Master", Color(0xFF0084FF), ProviderTier.DESKTOP_MIRRORS, "1080p Master · Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
-        ProviderConfig("disney", "Fable+ Master", Color(0xFF113CCF), ProviderTier.DESKTOP_MIRRORS, "1080p Master · Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
-        ProviderConfig("marvel", "Apex Action", Color(0xFFE23636), ProviderTier.DESKTOP_MIRRORS, "1080p Master · Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
-        ProviderConfig("star wars", "Cosmos Galaxy", Color(0xFFFFE81F), ProviderTier.DESKTOP_MIRRORS, "1080p Master · Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
-        ProviderConfig("pixar", "ToonCraft Studio", Color(0xFF4FC3F7), ProviderTier.DESKTOP_MIRRORS, "1080p Master · Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
-
-        // Rank 3: Anime Specialist
-        ProviderConfig("kitsuneanime", "Kitsune Anime", Color(0xFF00E676), ProviderTier.ANIME_SPECIALIST, "1080p · Multi-Audio Anime", isOttBypassFilter = true),
-        ProviderConfig("piratexplay", "Kitsune Anime", Color(0xFF00E676), ProviderTier.ANIME_SPECIALIST, "1080p · Multi-Audio Anime", isOttBypassFilter = true),
-
-    // Rank 4: 4K UHD Scraper (Content-filtered)
-    ProviderConfig("onyx4k", "Onyx 4K UHD", Color(0xFF00E5FF), ProviderTier.UHD_SCRAPER, "4K HDR Master Bitrate", isOttBypassFilter = false),
-    ProviderConfig("4k hdhub", "Onyx 4K UHD", Color(0xFF00E5FF), ProviderTier.UHD_SCRAPER, "4K HDR Master Bitrate", isOttBypassFilter = false),
-    ProviderConfig("fourkhdhub", "Onyx 4K UHD", Color(0xFF00E5FF), ProviderTier.UHD_SCRAPER, "4K HDR Master Bitrate", isOttBypassFilter = false),
-        // Rank 5: Global Multi-Quality
-        ProviderConfig("auracinema", "Aura Cinema", Color(0xFF8B5CF6), ProviderTier.GLOBAL_REST, "Global CDN · Multi-Quality", edgeSupported = true)
+    // Backward-compatible keys for Rank 2
+    ProviderConfig("netflix", "Netflix", Color(0xFFE50914), ProviderTier.DESKTOP_MIRRORS, "1080p Master Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
+    ProviderConfig("prime video", "Prime Video", Color(0xFF00A8E1), ProviderTier.DESKTOP_MIRRORS, "1080p Master Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
+    ProviderConfig("hotstar", "Hotstar", Color(0xFF0084FF), ProviderTier.DESKTOP_MIRRORS, "1080p Master Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
+    ProviderConfig("disney", "Disney+", Color(0xFF113CCF), ProviderTier.DESKTOP_MIRRORS, "1080p Master Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
+    ProviderConfig("marvel", "Marvel", Color(0xFFE23636), ProviderTier.DESKTOP_MIRRORS, "1080p Master Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
+    ProviderConfig("star wars", "Star Wars", Color(0xFFFFE81F), ProviderTier.DESKTOP_MIRRORS, "1080p Master Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
+    ProviderConfig("pixar", "Pixar", Color(0xFF4FC3F7), ProviderTier.DESKTOP_MIRRORS, "1080p Master Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
     )
 
     fun resolveConfig(rawName: String?): ProviderConfig? {
@@ -107,12 +96,22 @@ object ProviderRegistry {
         val cfg = resolveConfig(rawName)
         if (cfg != null) return cfg.displayName
         val n = rawName.lowercase().trim()
-        return when {
-            n.endsWith("m") -> "${rawName.removeSuffix("M").removeSuffix("m")} (Mobile)"
-            else -> rawName
+        val isM = n.endsWith("m") && !n.startsWith("aura") && !n.startsWith("kitsune") && !n.startsWith("onyx")
+        val base = when {
+            n.contains("netflix") || n.contains("velvet") -> "Netflix"
+            n.contains("prime") || n.contains("cobalt") -> "Prime Video"
+            n.contains("hotstar") || n.contains("solaris") -> "Hotstar"
+            n.contains("fable") || n.contains("disney") -> "Disney+"
+            n.contains("apex") || n.contains("marvel") -> "Marvel"
+            n.contains("cosmos") || n.contains("star wars") -> "Star Wars"
+            n.contains("tooncraft") || n.contains("pixar") -> "Pixar"
+            n.contains("onyx") || n.contains("4k hdhub") || n.contains("fourkhdhub") -> "Onyx 4K UHD"
+            n.contains("aura") -> "Aura Cinema"
+            n.contains("kitsune") || n.contains("piratexplay") -> "Kitsune Anime"
+            else -> rawName.removeSuffix("M").removeSuffix("m")
         }
+        return if (isM) "$base (Fast)" else base
     }
-
     fun getBrandColor(rawName: String): Color {
         return resolveConfig(rawName)?.brandColor ?: Color(0xFF9E9E9E)
     }

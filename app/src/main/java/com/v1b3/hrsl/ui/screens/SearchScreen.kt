@@ -382,23 +382,25 @@ fun BadgedSearchCard(
             )
 
             // Provider Availability Badge
+            val displayName = com.v1b3.hrsl.core.providers.ProviderRegistry.getDisplayName(result.providerName)
+            val brandColor = com.v1b3.hrsl.core.providers.ProviderRegistry.getBrandColor(result.providerName)
+
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(6.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Color.Black.copy(alpha = 0.85f))
+                    .background(Color.Black.copy(alpha = 0.82f))
                     .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 Text(
-                    text = result.providerName,
+                    text = displayName,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                    color = brandColor
                 )
             }
         }
-
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(

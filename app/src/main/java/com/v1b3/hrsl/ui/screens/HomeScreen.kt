@@ -565,12 +565,13 @@ fun MultiProviderHeroSpotlight(
                         .align(Alignment.TopEnd)
                         .padding(14.dp)
                 ) {
-                    Text(
-                        text = hero.providerName,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                val heroDisplayName = com.v1b3.hrsl.core.providers.ProviderRegistry.getDisplayName(hero.providerName)
+                Text(
+                    text = heroDisplayName,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
                 }
 
                 // Spotlight Title & Play Button (Bottom)
