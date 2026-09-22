@@ -75,6 +75,9 @@ object ProviderRegistry {
     ProviderConfig("marvel", "Marvel", Color(0xFFE23636), ProviderTier.DESKTOP_MIRRORS, "1080p Master Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
     ProviderConfig("star wars", "Star Wars", Color(0xFFFFE81F), ProviderTier.DESKTOP_MIRRORS, "1080p Master Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
     ProviderConfig("pixar", "Pixar", Color(0xFF4FC3F7), ProviderTier.DESKTOP_MIRRORS, "1080p Master Cinema Stream", edgeSupported = true, isOttBypassFilter = true),
+        // Rank 5: Global Multi-Quality Provider (Aura Cinema)
+        ProviderConfig("auracinema", "Aura Cinema", Color(0xFF8B5CF6), ProviderTier.GLOBAL_REST, "1080p Multi-Quality Stream", edgeSupported = true, isOttBypassFilter = false),
+        ProviderConfig("aura cinema", "Aura Cinema", Color(0xFF8B5CF6), ProviderTier.GLOBAL_REST, "1080p Multi-Quality Stream", edgeSupported = true, isOttBypassFilter = false),
     )
 
     fun resolveConfig(rawName: String?): ProviderConfig? {
