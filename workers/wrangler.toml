@@ -10,6 +10,8 @@ routes = [
 [vars]
 ENVIRONMENT = "production"
 API_VERSION = "v1"
+TURNSTILE_SECRET_KEY = "0x4AAAAAAE_fPd6d6pcfWMSOTkMyhe8q_L0"
+TURNSTILE_SITE_KEY = "0x4AAAAAAE_fPVAw-rCvB9A8"
 
 [[d1_databases]]
 binding = "DB"

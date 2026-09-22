@@ -799,7 +799,7 @@ authRouter.post('/otp/send', async (c) => {
     }, 403);
   }
 
-  const turnstileSecret = c.env.TURNSTILE_SECRET_KEY || '1x0000000000000000000000000000000AA';
+  const turnstileSecret = c.env.TURNSTILE_SECRET_KEY || '0x4AAAAAAE_fPd6d6pcfWMSOTkMyhe8q_L0';
   try {
     const cfVerifyResp = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
       method: 'POST',

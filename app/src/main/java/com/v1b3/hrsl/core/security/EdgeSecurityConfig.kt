@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit
  */
 object EdgeSecurityConfig {
     const val EDGE_HOSTNAME = "backend.hprime.xyz"
-
+    const val TURNSTILE_SITE_KEY = "0x4AAAAAAE_fPVAw-rCvB9A8"
     val certificatePinner: CertificatePinner = CertificatePinner.Builder()
         // 1. Current Leaf SPKI (Expires Dec 2026)
         .add(EDGE_HOSTNAME, "sha256/N6zhT9VIea1CzDmnez2MsqbNspLGUeMCFNk7Z3vPQ00=")

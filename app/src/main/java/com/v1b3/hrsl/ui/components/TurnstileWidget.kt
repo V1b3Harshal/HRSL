@@ -29,7 +29,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun TurnstileWidget(
-    siteKey: String = "1x00000000000000000000AA", // Standard Cloudflare testing sitekey (or custom production key)
+    siteKey: String = com.v1b3.hrsl.core.security.EdgeSecurityConfig.TURNSTILE_SITE_KEY,
     onTokenReceived: (token: String) -> Unit,
     onError: (error: String) -> Unit,
     modifier: Modifier = Modifier
@@ -124,7 +124,7 @@ fun TurnstileWidget(
                     }
 
                     addJavascriptInterface(TurnstileBridge(), "TurnstileBridge")
-                    loadDataWithBaseURL("https://challenges.cloudflare.com/", html, "text/html", "UTF-8", null)
+                    loadDataWithBaseURL("https://backend.hprime.xyz/", html, "text/html", "UTF-8", null)
                 }
             },
             modifier = Modifier.matchParentSize()
