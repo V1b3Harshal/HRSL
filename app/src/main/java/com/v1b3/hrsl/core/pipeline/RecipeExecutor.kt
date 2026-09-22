@@ -36,6 +36,15 @@ object RecipeExecutor {
         episode: Int = 0
     ): StreamItem? = withContext(Dispatchers.IO) {
         try {
+            // 1. Check client-side dynamic scraper engine first
+            val context = com.v1b3.hrsl.HrslApplication.instance
+            val dynamicItems = DynamicScraperEngine.resolveStream(context, provider.lowercase().trim(), id, season, episode)
+            if (dynamicItems.isNotEmpty()) {
+                Log.i(TAG, "Successfully resolved stream via client-side DynamicScraperEngine")
+                return@withContext dynamicItems.first()
+            }
+
+            // 2. Fall back to standard edge recipe pipeline
             val recipe = fetchRecipe(provider, id, season, episode) ?: return@withContext null
             executeRecipe(recipe)
         } catch (e: Throwable) {

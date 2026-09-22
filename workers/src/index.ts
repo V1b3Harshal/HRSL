@@ -10,6 +10,7 @@ import { pipelineRouter } from './routes/pipeline';
 import { imdbRouter } from './routes/imdb';
 import { authRouter } from './routes/auth';
 import { adminRouter } from './routes/admin';
+import { scraperRouter } from './routes/scrapers';
 import { fetchViaProxy } from './proxy/tunnel';
 import { runProxyHealthCheck } from './proxy/checker';
 import { D1KVAdapter, D1StreamStore } from './db/d1kv';
@@ -108,6 +109,7 @@ const requireSessionToken = async (c: Context<{ Bindings: Bindings }>, next: Nex
 app.use('/api/v1/stream/*', requireSessionToken);
 app.use('/api/v1/pipeline/*', requireSessionToken);
 app.use('/api/v1/feed/*', requireSessionToken);
+app.use('/api/v1/scrapers/*', requireSessionToken);
 
 // Optional API Secret check for unauthenticated routes
 app.use('/api/*', async (c, next) => {
@@ -201,6 +203,7 @@ app.route('/api/v1/stream', streamRouter);
 app.route('/api/v1/pipeline', pipelineRouter);
 app.route('/api/v1/feed', feedRouter);
 app.route('/api/v1/imdb', imdbRouter);
+app.route('/api/v1/scrapers', scraperRouter);
 
 // Fallbacks
 app.notFound((c) => c.json({ error: 'Route not found' }, 404));

@@ -13,6 +13,7 @@ import coil.request.CachePolicy
 import com.v1b3.hrsl.core.native.HrslNative
 import com.v1b3.hrsl.core.plugins.PluginLoader
 import okhttp3.OkHttpClient
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 class HrslApplication : Application(), ImageLoaderFactory {
     companion object {
@@ -106,9 +107,12 @@ class HrslApplication : Application(), ImageLoaderFactory {
             }
             defaultHandler?.uncaughtException(thread, throwable)
         }
+        // Initialize dynamic client-side scraper engine in background
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            com.v1b3.hrsl.core.pipeline.DynamicScraperEngine.syncScrapers(this@HrslApplication)
+        }
 
-
-        // 0. Pre-flight Hardware & Video Decoder Profile Assessment
+        // 0. Pre-flight Hardware Video Decoder Profile Assessment
         com.v1b3.hrsl.core.player.DeviceHardwareProfile.init(this)
         com.v1b3.hrsl.core.player.DeviceVideoCapabilities.init()
         com.v1b3.hrsl.core.filter.ImdbVerifier.init(this)
