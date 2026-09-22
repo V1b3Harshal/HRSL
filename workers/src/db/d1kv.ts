@@ -157,11 +157,17 @@ export class D1StreamStore {
       const kvRes = await db
         .prepare('DELETE FROM kv_store WHERE expires_at IS NOT NULL AND expires_at < unixepoch()')
         .run();
+      const sessionRes = await db
+        .prepare("DELETE FROM device_sessions WHERE expires_at < unixepoch() * 1000 OR status = 'revoked'")
+        .run();
 
-      const streamsPurged = streamRes.meta.changes ?? 0;
-      const kvPurged = kvRes.meta.changes ?? 0;
+      const streamsPurged = streamRes.meta?.changes || 0;
+      const kvPurged = kvRes.meta?.changes || 0;
+      const sessionsPurged = sessionRes.meta?.changes || 0;
 
-      console.log(`[D1 Purge] Expired items cleaned: ${streamsPurged} streams, ${kvPurged} kv entries`);
+      console.log(
+        `[D1 Purge] Expired items cleaned: ${streamsPurged} streams, ${kvPurged} kv entries, ${sessionsPurged} sessions`
+      );
       return { streamsPurged, kvPurged };
     } catch (err) {
       console.error('[D1 Purge] Failed to purge expired entries:', err);
