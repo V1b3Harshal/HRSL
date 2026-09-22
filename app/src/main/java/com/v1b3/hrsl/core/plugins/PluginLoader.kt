@@ -1,7 +1,7 @@
 package com.v1b3.hrsl.core.plugins
 
 import android.content.Context
-import android.os.Build
+import android.util.Base64
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -12,20 +12,38 @@ import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.plugins.BasePlugin
 import com.lagradost.cloudstream3.plugins.Plugin
 import com.v1b3.hrsl.core.native.HrslNative
+import com.v1b3.hrsl.core.security.AuthManager
+import com.v1b3.hrsl.core.security.EdgeSecurityConfig
 import dalvik.system.InMemoryDexClassLoader
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 
+/**
+ * Pure Shell Dynamic Plugin Loader:
+ * The shipped APK contains ZERO plugins, ZERO provider scrapers, and ZERO bytecode.
+ * On authenticated launch:
+ * 1. Downloads encrypted plugin bytecode OTA from Cloudflare Worker (/api/v1/plugins/sync).
+ * 2. Caches encrypted payloads in isolated app vault (context.noBackupFilesDir).
+ * 3. Decrypts purely in RAM via native Rust core (HrslNative.decryptAssetPlugin).
+ * 4. Loads DEX into runtime via InMemoryDexClassLoader.
+ * 5. Zero unencrypted bytes ever touch disk.
+ */
 object PluginLoader {
     private const val TAG = "HRSL-PluginLoader"
-    private const val ASSET_DIR = "hrsl_plugins"
+    private const val VAULT_DIR = "hrsl_vault"
 
     private val json = Json { ignoreUnknownKeys = true }
     val loadedProviders = mutableStateListOf<MainAPI>()
@@ -34,92 +52,83 @@ object PluginLoader {
     private var isLoading = false
     private val lock = Any()
 
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
+
     fun loadAll(context: Context) {
         synchronized(lock) {
             if (isLoading || loadedProviders.isNotEmpty()) return
             isLoading = true
         }
+
         try {
-            // First wipe any legacy decrypted files from disk for zero-storage security
             wipeDecrypted(context)
 
-        val am = context.assets
-        val names = am.list(ASSET_DIR) ?: return
+            // 1. Fetch encrypted plugins OTA or read from encrypted private vault
+            val encryptedPlugins = loadEncryptedPluginPayloads(context)
 
-        for (name in names) {
-            if (!name.endsWith(".enc")) continue
-
-            try {
-                val encBytes = am.open("$ASSET_DIR/$name").use { it.readBytes() }
-                val decrypted = HrslNative.decryptAssetPlugin(encBytes)
-                if (decrypted.isEmpty()) {
-                    Log.e(TAG, "Failed to decrypt plugin: $name (Tampered or invalid key)")
-                    continue
-                }
-
-                // In-Memory extraction: Zero bytes written to disk
-                var manifestJson: String? = null
-                val dexBuffers = mutableListOf<ByteBuffer>()
-
-                ZipInputStream(ByteArrayInputStream(decrypted)).use { zis ->
-                    var entry = zis.nextEntry
-                    while (entry != null) {
-                        if (!entry.isDirectory) {
-                            if (entry.name == "manifest.json" || entry.name.endsWith("/manifest.json")) {
-                                manifestJson = zis.bufferedReader(Charsets.UTF_8).readText()
-                            } else if (entry.name.endsWith(".dex")) {
-                                val bos = ByteArrayOutputStream()
-                                val buf = ByteArray(8192)
-                                var len: Int
-                                while (zis.read(buf).also { len = it } != -1) {
-                                    bos.write(buf, 0, len)
-                                }
-                                val dexBytes = bos.toByteArray()
-                                val byteBuffer = ByteBuffer.allocateDirect(dexBytes.size)
-                                byteBuffer.put(dexBytes)
-                                byteBuffer.rewind()
-                                dexBuffers.add(byteBuffer)
-                                dexBytes.fill(0) // Wipe plaintext DEX bytes from Java heap immediately
-                            }
-                        }
-                        zis.closeEntry()
-                        entry = zis.nextEntry
+            for ((name, encBytes) in encryptedPlugins) {
+                try {
+                    val decrypted = HrslNative.decryptAssetPlugin(encBytes)
+                    if (decrypted.isEmpty()) {
+                        Log.e(TAG, "Failed to decrypt plugin: $name")
+                        continue
                     }
-                }
-                decrypted.fill(0) // Wipe decrypted ZIP payload from heap memory
 
-                if (dexBuffers.isEmpty()) {
-                    Log.e(TAG, "No DEX bytecode found in decrypted payload for $name")
-                    continue
-                }
+                    // In-Memory extraction: Zero bytes written to disk
+                    var manifestJson: String? = null
+                    val dexBuffers = mutableListOf<ByteBuffer>()
 
-                // Construct In-Memory ClassLoader directly from RAM buffer
-                val loader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                    InMemoryDexClassLoader(dexBuffers.toTypedArray(), context.classLoader)
-                } else {
-                    InMemoryDexClassLoader(dexBuffers.first(), context.classLoader)
-                }
+                    ZipInputStream(ByteArrayInputStream(decrypted)).use { zis ->
+                        var entry = zis.nextEntry
+                        while (entry != null) {
+                            if (!entry.isDirectory) {
+                                if (entry.name == "manifest.json" || entry.name.endsWith("/manifest.json")) {
+                                    manifestJson = zis.bufferedReader(Charsets.UTF_8).readText()
+                                } else if (entry.name.endsWith(".dex")) {
+                                    val bos = ByteArrayOutputStream()
+                                    val buf = ByteArray(8192)
+                                    var len: Int
+                                    while (zis.read(buf).also { len = it } > 0) {
+                                        bos.write(buf, 0, len)
+                                    }
+                                    dexBuffers.add(ByteBuffer.wrap(bos.toByteArray()))
+                                }
+                            }
+                            zis.closeEntry()
+                            entry = zis.nextEntry
+                        }
+                    }
 
-                var className: String? = null
-                if (!manifestJson.isNullOrBlank()) {
+                    if (manifestJson == null) {
+                        continue
+                    }
+                    if (dexBuffers.isEmpty()) {
+                        continue
+                    }
+
+                    // Direct execution via InMemoryDexClassLoader
+                    val loader = InMemoryDexClassLoader(
+                        dexBuffers.toTypedArray(),
+                        context.classLoader
+                    )
+
                     val root = json.parseToJsonElement(manifestJson).jsonObject
-                    className = root["pluginClassName"]?.jsonPrimitive?.content
-                }
-
-                if (!className.isNullOrBlank()) {
-                    val pluginClass = loader.loadClass(className)
-                    val instance = pluginClass.getDeclaredConstructor().newInstance()
-                    when (instance) {
-                        is Plugin -> {
-                            instance.load(context)
-                    if (com.v1b3.hrsl.BuildConfig.ENABLE_DEV_LOGGING) Log.d(TAG, "Loaded plugin")
-                        }
-                        is BasePlugin -> {
-                            instance.load()
-                    if (com.v1b3.hrsl.BuildConfig.ENABLE_DEV_LOGGING) Log.d(TAG, "Loaded base plugin")
-                        }
-                        else -> {
-                            Log.w(TAG, "Class $className is neither Plugin nor BasePlugin: ${instance?.javaClass?.name}")
+                    val className = root["pluginClassName"]?.jsonPrimitive?.content
+                    if (!className.isNullOrBlank()) {
+                        val pluginClass = loader.loadClass(className)
+                        val instance = pluginClass.getDeclaredConstructor().newInstance()
+                        when (instance) {
+                            is Plugin -> {
+                                instance.load(context)
+                                if (com.v1b3.hrsl.BuildConfig.ENABLE_DEV_LOGGING) Log.d(TAG, "Loaded plugin")
+                            }
+                            is BasePlugin -> {
+                                instance.load()
+                                if (com.v1b3.hrsl.BuildConfig.ENABLE_DEV_LOGGING) Log.d(TAG, "Loaded base plugin")
+                            }
                         }
                     }
 
@@ -136,46 +145,131 @@ object PluginLoader {
                         cooldownField.isAccessible = true
                         cooldownField.setInt(null, Int.MAX_VALUE)
                     } catch (_: Throwable) {}
+
+                    // Anti-frida-dexdump: Erase entire DEX header prefix backing direct buffer
+                    for (dexBuf in dexBuffers) {
+                        try {
+                            val direct = if (dexBuf.isDirect) dexBuf else ByteBuffer.allocateDirect(112).put(dexBuf.array(), 0, 112)
+                            direct.position(0)
+                            direct.put(ByteArray(112))
+                        } catch (_: Throwable) {}
+                    }
+                    dexBuffers.clear()
+                } catch (e: Throwable) {
+                    Log.e(TAG, "Failed in-memory initialization of $name: ${e.message}", e)
                 }
+            }
 
-                // Anti-frida-dexdump: Erase the entire DEX header prefix (magic `dex\n035\0`, checksum, SHA-1 signature, size)
-                // in the backing direct buffer. Now that ART has fully initialized class structures and plugin definitions,
-                // zeroing the magic signature and checksum completely blinds memory dumpers (frida-dexdump, native memory scanners)
-                // while leaving runtime method execution untouched.
-                for (buf in dexBuffers) {
-                    try {
-                        for (i in 0 until minOf(40, buf.capacity())) {
-                            buf.put(i, 0.toByte())
-                        }
-                    } catch (_: Throwable) {}
+            // Gather all providers registered in APIHolder
+            val distinct = APIHolder.allProviders.distinctBy { it.name }
+            val updateBlock = Runnable {
+                loadedProviders.clear()
+                loadedProviders.addAll(distinct)
+
+                if (selectedProvider == null && loadedProviders.isNotEmpty()) {
+                    selectedProvider = loadedProviders.firstOrNull { it.name.contains("Netflix", ignoreCase = true) }
+                        ?: loadedProviders.first()
                 }
-                dexBuffers.clear()
-            } catch (e: Throwable) {
-                Log.e(TAG, "Error loading in-memory plugin $name", e)
             }
-        }
 
-        // Gather all providers registered into APIHolder
-        val distinct = APIHolder.allProviders.distinctBy { it.name }
-        val updateBlock = Runnable {
-            loadedProviders.clear()
-            loadedProviders.addAll(distinct)
-
-            if (selectedProvider == null && loadedProviders.isNotEmpty()) {
-                selectedProvider = loadedProviders.firstOrNull { it.name.contains("Netflix", ignoreCase = true) }
-                    ?: loadedProviders.first()
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                updateBlock.run()
+            } else {
+                android.os.Handler(android.os.Looper.getMainLooper()).post(updateBlock)
             }
-        }
-        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
-            updateBlock.run()
-        } else {
-            android.os.Handler(android.os.Looper.getMainLooper()).post(updateBlock)
-        }
-            if (com.v1b3.hrsl.BuildConfig.ENABLE_DEV_LOGGING) Log.d(TAG, "All in-memory providers initialized successfully (${distinct.size} active)")
+            if (com.v1b3.hrsl.BuildConfig.ENABLE_DEV_LOGGING) {
+                Log.d(TAG, "All in-memory providers initialized successfully (${distinct.size} active)")
+            }
         } finally {
             synchronized(lock) {
                 isLoading = false
             }
+        }
+    }
+
+    private fun loadEncryptedPluginPayloads(context: Context): Map<String, ByteArray> {
+        val vaultDir = File(context.noBackupFilesDir, VAULT_DIR)
+        if (!vaultDir.exists()) {
+            vaultDir.mkdirs()
+        }
+
+        // 1. Try sync from Cloudflare Edge OTA
+        val otaMap = fetchFromEdge(context)
+        if (otaMap.isNotEmpty()) {
+            // Save encrypted payloads to vault for offline resilience
+            for ((k, bytes) in otaMap) {
+                try {
+                    File(vaultDir, k).writeBytes(bytes)
+                } catch (_: Throwable) {}
+            }
+            return otaMap
+        }
+
+        // 2. Read existing encrypted vault files if network is offline
+        val cachedFiles = vaultDir.listFiles { f -> f.name.endsWith(".enc") }.orEmpty()
+        if (cachedFiles.isNotEmpty()) {
+            val map = mutableMapOf<String, ByteArray>()
+            for (f in cachedFiles) {
+                try {
+                    map[f.name] = f.readBytes()
+                } catch (_: Throwable) {}
+            }
+            if (map.isNotEmpty()) return map
+        }
+
+        // 3. Fallback to asset directory if present during transition
+        try {
+            val am = context.assets
+            val assetNames = am.list("hrsl_plugins").orEmpty()
+            if (assetNames.isNotEmpty()) {
+                val map = mutableMapOf<String, ByteArray>()
+                for (n in assetNames) {
+                    if (n.endsWith(".enc")) {
+                        map[n] = am.open("hrsl_plugins/$n").use { it.readBytes() }
+                    }
+                }
+                return map
+            }
+        } catch (_: Throwable) {}
+
+        return emptyMap()
+    }
+
+    private fun fetchFromEdge(context: Context): Map<String, ByteArray> {
+        return try {
+            val token = AuthManager.getSessionToken(context) ?: return emptyMap()
+            val now = System.currentTimeMillis()
+            val bodyText = "{}"
+            val signature = HrslNative.signWorkerRequest(bodyText, now)
+
+            val req = Request.Builder()
+                .url("https://${EdgeSecurityConfig.EDGE_HOSTNAME}/api/v1/plugins/sync")
+                .post(bodyText.toRequestBody("application/json".toMediaType()))
+                .header("Authorization", "Bearer $token")
+                .header("Content-Type", "application/json")
+                .header("X-App-Timestamp", now.toString())
+                .header("X-App-Signature", signature)
+                .build()
+
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyMap()
+                val bodyStr = resp.body.string()
+                val root = JSONObject(bodyStr)
+                val pluginsObj = root.optJSONObject("plugins") ?: return emptyMap()
+                val result = mutableMapOf<String, ByteArray>()
+
+                val keys = pluginsObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val b64 = pluginsObj.getString(k)
+                    val bytes = Base64.decode(b64, Base64.DEFAULT)
+                    result[k] = bytes
+                }
+                result
+            }
+        } catch (e: Throwable) {
+            Log.w(TAG, "Edge plugin sync error: ${e.message}")
+            emptyMap()
         }
     }
 
@@ -186,7 +280,6 @@ object PluginLoader {
 
     fun ensureDecrypted(context: Context) {
         if (loadedProviders.isEmpty() && !isLoading) {
-            Log.i(TAG, "Providers not initialized in memory — scheduling background load")
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
                 loadAll(context)
             }
@@ -195,10 +288,11 @@ object PluginLoader {
 
     fun wipeDecrypted(context: Context) {
         try {
-            val dest = File(context.filesDir, "plugins")
-            if (dest.exists()) {
-                dest.deleteRecursively()
-                Log.i(TAG, "Purged legacy decrypted plugins from disk")
+            val cache = context.cacheDir
+            cache.listFiles()?.forEach { file ->
+                if (file.isDirectory && (file.name == "plugins" || file.name.contains("decrypted"))) {
+                    file.deleteRecursively()
+                }
             }
         } catch (_: Throwable) {}
     }
