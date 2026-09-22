@@ -146,15 +146,21 @@ object PluginLoader {
                         cooldownField.setInt(null, Int.MAX_VALUE)
                     } catch (_: Throwable) {}
 
-                    // Anti-frida-dexdump: Erase entire DEX header prefix backing direct buffer
+                    // Anti-frida-dexdump: Erase entire DEX header prefix and clear byte arrays
                     for (dexBuf in dexBuffers) {
                         try {
-                            val direct = if (dexBuf.isDirect) dexBuf else ByteBuffer.allocateDirect(112).put(dexBuf.array(), 0, 112)
-                            direct.position(0)
-                            direct.put(ByteArray(112))
+                            if (dexBuf.hasArray()) {
+                                val arr = dexBuf.array()
+                                arr.fill(0.toByte(), 0, minOf(112, arr.size))
+                            }
+                            if (dexBuf.isDirect) {
+                                dexBuf.position(0)
+                                dexBuf.put(ByteArray(112))
+                            }
                         } catch (_: Throwable) {}
                     }
                     dexBuffers.clear()
+                    decrypted.fill(0.toByte())
                 } catch (e: Throwable) {
                     Log.e(TAG, "Failed in-memory initialization of $name: ${e.message}", e)
                 }

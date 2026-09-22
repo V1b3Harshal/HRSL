@@ -449,26 +449,34 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleAuthDeepLink(intent: Intent?) {
         val uri = intent?.data ?: return
-        if (uri.scheme == "hrsl" && uri.host == "auth-callback") {
+        if (uri.scheme == "hrsl" && uri.host == "auth-callback" && (uri.path.isNullOrEmpty() || uri.path == "/")) {
+            if (AuthManager.isAuthenticated()) {
+                intent.data = null
+                return
+            }
+
             val token = uri.getQueryParameter("__clerk_token")
                 ?: uri.getQueryParameter("__clerk_ticket")
                 ?: uri.getQueryParameter("token")
                 ?: uri.getQueryParameter("session_token")
                 ?: uri.getQueryParameter("ticket")
-        val referral = uri.getQueryParameter("ref")
-        // Validate token format: only alphanumeric and common base64/JWT characters allowed
-        val isValidTokenFormat = !token.isNullOrBlank() && token.length in 16..2048 && token.all { it.isLetterOrDigit() || it in "-_.~+" }
-        if (isValidTokenFormat) {
-            intent.data = null
-            lifecycleScope.launch {
-                val res = AuthManager.exchangeClerk(this@MainActivity, token, referral)
-                if (res is AuthManager.ActivationResult.Success) {
-                    withContext(Dispatchers.IO) {
-                        PluginLoader.loadAll(this@MainActivity)
+            val rawRef = uri.getQueryParameter("ref")
+            val referral = if (!rawRef.isNullOrBlank() && rawRef.length <= 64 && rawRef.all { it.isLetterOrDigit() || it == '-' || it == '_' }) rawRef else null
+
+            val isValidTokenFormat = !token.isNullOrBlank() && token.length in 16..2048
+            if (isValidTokenFormat) {
+                intent.data = null
+                setIntent(Intent(this, MainActivity::class.java))
+
+                lifecycleScope.launch {
+                    val res = AuthManager.exchangeClerk(this@MainActivity, token!!, referral)
+                    if (res is AuthManager.ActivationResult.Success) {
+                        withContext(Dispatchers.IO) {
+                            PluginLoader.loadAll(this@MainActivity)
+                        }
                     }
                 }
             }
         }
     }
-}
 }

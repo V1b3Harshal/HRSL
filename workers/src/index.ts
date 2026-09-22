@@ -113,6 +113,7 @@ app.use('/api/v1/pipeline/*', requireSessionToken);
 app.use('/api/v1/feed/*', requireSessionToken);
 app.use('/api/v1/scrapers/*', requireSessionToken);
 app.use('/api/v1/plugins/*', requireSessionToken);
+app.use('/api/v1/subtitles/*', requireSessionToken);
 
 // Optional API Secret check for unauthenticated routes
 app.use('/api/*', async (c, next) => {
@@ -122,6 +123,9 @@ app.use('/api/*', async (c, next) => {
     c.req.path.startsWith('/api/v1/pipeline/') ||
     c.req.path.startsWith('/api/v1/feed/') ||
     c.req.path.startsWith('/api/v1/imdb/') ||
+    c.req.path.startsWith('/api/v1/scrapers/') ||
+    c.req.path.startsWith('/api/v1/plugins/') ||
+    c.req.path.startsWith('/api/v1/subtitles/') ||
     c.req.path.startsWith('/api/v1/admin/')
   ) {
     return await next();

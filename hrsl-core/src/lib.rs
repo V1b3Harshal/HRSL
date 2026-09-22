@@ -207,6 +207,13 @@ const AK_MASK: [u8; 32] = [
     0xf2, 0x75, 0x44, 0x57, 0x8c, 0xae, 0xeb, 0x7d, 0x25, 0x9a, 0xd3, 0x3a, 0xcd, 0x71, 0xb6, 0x5b,
 ];
 
+#[inline(never)]
+fn scrub_bytes(buf: &mut [u8]) {
+    for b in buf.iter_mut() {
+        unsafe { std::ptr::write_volatile(b, 0) };
+    }
+}
+
 fn get_asset_key() -> [u8; 32] {
     let mut key = [0u8; 32];
     for (i, (&a, &b)) in AK_ENC.iter().zip(AK_MASK.iter()).enumerate() {
@@ -264,19 +271,21 @@ pub extern "system" fn Java_com_lagradost_cloudstream3_hrsl_HrslNative_decryptAs
     }
 
     let (nonce_bytes, ciphertext) = enc_bytes.split_at(12);
-    let key = get_asset_key();
+    let mut key = get_asset_key();
     let cipher = match Aes256Gcm::new_from_slice(&key) {
         Ok(c) => c,
         Err(_) => return env.new_byte_array(0).unwrap().into_raw(),
     };
     let nonce = Nonce::from_slice(nonce_bytes);
 
-    let decrypted = match cipher.decrypt(nonce, ciphertext) {
+    let mut decrypted = match cipher.decrypt(nonce, ciphertext) {
         Ok(d) => d,
         Err(_) => return env.new_byte_array(0).unwrap().into_raw(),
     };
 
     let result = env.byte_array_from_slice(&decrypted).unwrap();
+    scrub_bytes(&mut decrypted);
+    scrub_bytes(&mut key);
     result.into_raw()
 }
 
@@ -290,13 +299,14 @@ pub extern "system" fn Java_com_lagradost_cloudstream3_hrsl_HrslNative_signWorke
     let body_str: String = env.get_string(&body).map(|s| s.into()).unwrap_or_default();
     let payload = format!("{timestamp}\n{body_str}");
 
-    let secret = get_worker_secret();
+    let mut secret = get_worker_secret();
     let mut mac = match <HmacSha256 as KeyInit>::new_from_slice(&secret) {
         Ok(m) => m,
         Err(_) => return env.new_string("").unwrap().into_raw(),
     };
     mac.update(payload.as_bytes());
     let sig_hex = format!("{:x}", mac.finalize().into_bytes());
+    scrub_bytes(&mut secret);
 
     env.new_string(sig_hex).unwrap().into_raw()
 }
@@ -389,23 +399,25 @@ pub extern "system" fn Java_com_v1b3_hrsl_core_native_HrslNative_decryptRecipePa
         return env.new_string("").unwrap().into_raw();
     }
 
-    let secret = get_worker_secret();
+    let mut secret = get_worker_secret();
     let cipher = match Aes256Gcm::new_from_slice(&secret) {
         Ok(c) => c,
         Err(_) => return env.new_string("").unwrap().into_raw(),
     };
     let nonce = Nonce::from_slice(&iv);
 
-    let decrypted = match cipher.decrypt(nonce, ciphertext.as_slice()) {
+    let mut decrypted = match cipher.decrypt(nonce, ciphertext.as_slice()) {
         Ok(d) => d,
         Err(_) => return env.new_string("").unwrap().into_raw(),
     };
 
-    let result_str = match String::from_utf8(decrypted) {
+    let result_str = match String::from_utf8(decrypted.clone()) {
         Ok(s) => s,
         Err(_) => return env.new_string("").unwrap().into_raw(),
     };
 
+    scrub_bytes(&mut decrypted);
+    scrub_bytes(&mut secret);
     env.new_string(result_str).unwrap().into_raw()
 }
 
