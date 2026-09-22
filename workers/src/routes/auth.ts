@@ -114,7 +114,7 @@ authRouter.post('/activate', async (c) => {
   // 6. Issue 30-day session JWT
   const secret = c.env.JWT_SECRET || 'hrsl_edge_auth_secret_k82m9q_2026';
   const nowSec = Math.floor(now / 1000);
-  const expSec = nowSec + (30 * 24 * 60 * 60);
+  const expSec = nowSec + (7 * 24 * 60 * 60); // 7-day shortened session token lifetime
 
   const tokenPayload = {
     sub: String(user.id),
@@ -225,19 +225,40 @@ authRouter.post('/verify', async (c) => {
     return c.json({ valid: false, code: 'DEVICE_MISMATCH', error: 'License key re-assigned to another device' }, 403);
   }
 
-  // 5. Update last active timestamp
-  await c.env.DB.prepare(
-    'UPDATE users SET last_active = ? WHERE id = ?'
-  )
-    .bind(now, user.id)
-    .run();
+    // 5. Update last active timestamp
+    await c.env.DB.prepare('UPDATE users SET last_active = ? WHERE id = ?')
+      .bind(now, user.id)
+      .run();
 
-  return c.json({
-    valid: true,
-    role: user.role || 'user',
-    expiresAt: user.expires_at,
+    // 6. Rolling refresh: If session token has less than 2 days remaining, refresh it
+    let refreshedToken: string | undefined = undefined;
+    const nowSec = Math.floor(now / 1000);
+    const TOKEN_TTL_SEC = 7 * 24 * 60 * 60;
+    if (payload.exp && (payload.exp - nowSec) < (2 * 24 * 60 * 60)) {
+      const refreshedPayload = {
+        ...payload,
+        iat: nowSec,
+        exp: nowSec + TOKEN_TTL_SEC,
+      };
+      refreshedToken = await sign(refreshedPayload, secret);
+
+      const newTokenHashBuf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(refreshedToken));
+      const newTokenHash = Array.from(new Uint8Array(newTokenHashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
+
+      await c.env.DB.prepare(
+        'UPDATE device_sessions SET session_token_hash = ?, last_active = ?, expires_at = ? WHERE session_token_hash = ?'
+      )
+        .bind(newTokenHash, now, now + (TOKEN_TTL_SEC * 1000), tokenHash)
+        .run();
+    }
+
+    return c.json({
+      valid: true,
+      role: user.role || 'user',
+      expiresAt: user.expires_at,
+      token: refreshedToken,
+    });
   });
-});
 
 // --------------------------------------------------------------------------
 // POST /api/v1/auth/deactivate
@@ -577,7 +598,7 @@ authRouter.post('/clerk-exchange', async (c) => {
   // 7. Issue 30-day session JWT for phone KeyStore
   const secret = c.env.JWT_SECRET || 'hrsl_edge_auth_secret_k82m9q_2026';
   const nowSec = Math.floor(now / 1000);
-  const expSec = nowSec + (30 * 24 * 60 * 60);
+  const expSec = nowSec + (7 * 24 * 60 * 60); // 7-day shortened session token lifetime
 
   const tokenPayload = {
     sub: String(user?.id || userKey),
@@ -1269,7 +1290,7 @@ authRouter.post('/otp/verify', async (c) => {
 
   // OTP verified! Manage D1 user and device sessions
   const now = Date.now();
-  const THIRTY_DAYS_SEC = 30 * 24 * 60 * 60;
+  const SEVEN_DAYS_SEC = 7 * 24 * 60 * 60; // 7-day shortened session token lifetime
 
   let user = await c.env.DB.prepare(
     'SELECT * FROM users WHERE email = ? OR notes LIKE ?'
@@ -1330,7 +1351,7 @@ authRouter.post('/otp/verify', async (c) => {
   // Session Token Generation & Device Session Management
   const secret = c.env.JWT_SECRET || 'hrsl_edge_auth_secret_k82m9q_2026';
   const nowSec = Math.floor(now / 1000);
-  const expSec = nowSec + THIRTY_DAYS_SEC;
+  const expSec = nowSec + SEVEN_DAYS_SEC;
 
   const sessionId = crypto.randomUUID();
   const tokenPayload = {
@@ -1359,7 +1380,7 @@ authRouter.post('/otp/verify', async (c) => {
   await c.env.DB.prepare(
     'INSERT INTO device_sessions (user_id, email, device_id, device_meta, session_token_hash, status, created_at, last_active, expires_at) VALUES (?, ?, ?, ?, ?, "active", ?, ?, ?)'
   )
-    .bind(userId, normalizedEmail, deviceId, deviceMeta || null, tokenHash, now, now, now + (THIRTY_DAYS_SEC * 1000))
+    .bind(userId, normalizedEmail, deviceId, deviceMeta || null, tokenHash, now, now, now + (SEVEN_DAYS_SEC * 1000))
     .run();
 
   return c.json({

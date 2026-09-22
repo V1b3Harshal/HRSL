@@ -48,8 +48,8 @@ object AuthManager {
     private const val PREF_EXPIRES = "pref_expires_at"
     private const val PREF_LAST_VERIFIED = "pref_last_verified"
 
-    // Offline tolerance window: 48 hours
-    private const val OFFLINE_GRACE_PERIOD_MS = 48L * 60 * 60 * 1000
+    // Offline tolerance window: 24 hours (shortened from 48h)
+    private const val OFFLINE_GRACE_PERIOD_MS = 24L * 60 * 60 * 1000
 
     sealed class AuthState {
         object Loading : AuthState()
@@ -169,12 +169,14 @@ object AuthManager {
                     val expiresAt = if (json.has("expiresAt") && !json.isNull("expiresAt")) {
                         json.optLong("expiresAt")
                     } else null
-
-                    // Persist updated state
-                    saveEncryptedString(context, PREF_ROLE, role)
-                    if (expiresAt != null) saveLong(context, PREF_EXPIRES, expiresAt)
-                    saveLong(context, PREF_LAST_VERIFIED, System.currentTimeMillis())
-
+            // Persist updated state and rolling refreshed session token
+            val refreshedToken = json.optString("token", "")
+            if (refreshedToken.isNotBlank()) {
+                saveEncryptedString(context, PREF_TOKEN, refreshedToken)
+            }
+            saveEncryptedString(context, PREF_ROLE, role)
+            if (expiresAt != null) saveLong(context, PREF_EXPIRES, expiresAt)
+            saveLong(context, PREF_LAST_VERIFIED, System.currentTimeMillis())
                     val auth = AuthState.Authenticated(role, expiresAt, licenseKey)
                     _authState.value = auth
                     return@withContext auth
