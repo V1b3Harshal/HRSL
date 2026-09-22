@@ -204,6 +204,7 @@ fun ActivationScreen(
             // Cloudflare Turnstile Verification Widget
             Spacer(modifier = Modifier.height(14.dp))
             com.v1b3.hrsl.ui.components.TurnstileWidget(
+                siteKey = com.v1b3.hrsl.core.security.EdgeSecurityConfig.TURNSTILE_SITE_KEY,
                 onTokenReceived = { token ->
                     turnstileToken = token
                     errorMessage = null
