@@ -92,15 +92,15 @@ class HrslApplication : Application(), ImageLoaderFactory {
         // Global guard against legacy plugin coroutine cancellation machinery bugs (ClassCastException: CompletedContinuation)
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            val msg = throwable?.message ?: ""
-            val causeMsg = throwable?.cause?.message ?: ""
-            val className = throwable?.javaClass?.name ?: ""
+            val msg = throwable.message
+            val causeMsg = throwable.cause?.message
+            val className = throwable.javaClass.name
             val isCoroutinesMachineryBug = className.contains("CoroutinesInternalError") ||
-                    msg.contains("CompletedContinuation cannot be cast to") ||
-                    causeMsg.contains("CompletedContinuation cannot be cast to") ||
-                    msg.contains("Fatal exception in coroutines machinery")
+                (msg?.contains("CompletedContinuation") == true) ||
+                (causeMsg?.contains("CompletedContinuation") == true) ||
+                (throwable is ClassCastException && msg?.contains("Continuation") == true)
             if (isCoroutinesMachineryBug) {
-                Log.w(TAG, "Swallowed coroutines cancellation machinery bug from legacy plugin: ${throwable?.message}")
+                Log.w(TAG, "Suppressed known CloudStream Continuation race: ${throwable.message}")
                 return@setDefaultUncaughtExceptionHandler
             }
             defaultHandler?.uncaughtException(thread, throwable)
