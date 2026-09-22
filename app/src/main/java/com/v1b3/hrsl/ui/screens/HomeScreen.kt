@@ -109,17 +109,12 @@ fun HomeScreen(
                 try {
                     val rawPages = p.mainPage
                     val pages = com.v1b3.hrsl.core.filter.ContentFilter.curateCategories(rawPages, p.name)
-                    Log.i("HRSL-Home", "Start loading ${p.name}: rawPages=${rawPages.size}, curated=${pages.size}")
                     val loadedSections: List<HomePageList> = if (pages.isEmpty()) {
                         val req = MainPageRequest("Home", "", false)
-                        val res = p.getMainPage(1, req)
-                        Log.i("HRSL-Home", "${p.name} empty pages branch: res=${res != null}, items=${res?.items?.size}")
-                        res?.items ?: emptyList()
+                        p.getMainPage(1, req)?.items ?: emptyList()
                     } else if (pages.size == 1) {
                         val req = MainPageRequest(pages[0].name, pages[0].data, pages[0].horizontalImages)
-                        val res = p.getMainPage(1, req)
-                        Log.i("HRSL-Home", "${p.name} single page branch: res=${res != null}, items=${res?.items?.size}")
-                        res?.items ?: emptyList()
+                        p.getMainPage(1, req)?.items ?: emptyList()
                     } else {
                         // Query curated mainPage categories concurrently in parallel with 5s timeout
                         coroutineScope {

@@ -112,11 +112,11 @@ object PluginLoader {
                     when (instance) {
                         is Plugin -> {
                             instance.load(context)
-                            Log.i(TAG, "Secure in-memory initialized Plugin: $className")
+                    if (com.v1b3.hrsl.BuildConfig.ENABLE_DEV_LOGGING) Log.d(TAG, "Loaded plugin")
                         }
                         is BasePlugin -> {
                             instance.load()
-                            Log.i(TAG, "Secure in-memory initialized BasePlugin: $className")
+                    if (com.v1b3.hrsl.BuildConfig.ENABLE_DEV_LOGGING) Log.d(TAG, "Loaded base plugin")
                         }
                         else -> {
                             Log.w(TAG, "Class $className is neither Plugin nor BasePlugin: ${instance?.javaClass?.name}")
@@ -171,7 +171,7 @@ object PluginLoader {
         } else {
             android.os.Handler(android.os.Looper.getMainLooper()).post(updateBlock)
         }
-        Log.i(TAG, "All in-memory plugins loaded. Active providers: ${distinct.map { it.name }}")
+            if (com.v1b3.hrsl.BuildConfig.ENABLE_DEV_LOGGING) Log.d(TAG, "All in-memory providers initialized successfully (${distinct.size} active)")
         } finally {
             synchronized(lock) {
                 isLoading = false
