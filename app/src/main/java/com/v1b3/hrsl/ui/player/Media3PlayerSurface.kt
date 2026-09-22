@@ -1360,8 +1360,21 @@ fun Media3PlayerSurface(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                    val displayName = remember(s.name, season, episode) {
+                                        val n = s.name.orEmpty()
+                                        if (season == 0 && episode == 0) {
+                                            n.replace(Regex("(?i)\\bS0+E0+\\b"), "")
+                                             .replace(Regex("(?i)\\bS0+\\b"), "")
+                                             .replace(Regex("(?i)\\bE0+\\b"), "")
+                                             .replace(Regex("\\s{2,}"), " ")
+                                             .trim()
+                                             .ifBlank { "Source ${sIdx + 1}" }
+                                        } else {
+                                            n.ifBlank { "Source ${sIdx + 1}" }
+                                        }
+                                    }
                                     Text(
-                                        text = s.name?.takeIf { it.isNotBlank() } ?: "Source ${sIdx + 1}",
+                                        text = displayName,
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontSize = 13.sp,
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,

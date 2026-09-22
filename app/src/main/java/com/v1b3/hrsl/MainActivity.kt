@@ -303,14 +303,23 @@ class MainActivity : AppCompatActivity() {
                                                 if (!mergedHeaders.containsKey("User-Agent") && !mergedHeaders.containsKey("user-agent")) {
                                                     mergedHeaders["User-Agent"] = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
                                                 }
-                                                val stream = StreamItem(
-                                                    name = link.name ?: "Server",
-                                                    url = streamUrl,
-                                                    quality = link.quality.toString(),
-                                                    format = link.type?.name ?: "M3U8",
-                                                    headers = mergedHeaders,
-                                                    provider = providerName
-                                                )
+                        val rawName = link.name ?: "Server"
+                        val cleanName = if (season == 0 && episode == 0) {
+                            rawName.replace(Regex("(?i)\\bS0+E0+\\b"), "")
+                                   .replace(Regex("(?i)\\bS0+\\b"), "")
+                                   .replace(Regex("(?i)\\bE0+\\b"), "")
+                                   .replace(Regex("\\s{2,}"), " ")
+                                   .trim()
+                        } else rawName
+
+                        val stream = StreamItem(
+                            name = cleanName.ifBlank { "Server" },
+                            url = streamUrl,
+                            quality = link.quality.toString(),
+                            format = link.type?.name ?: "M3U8",
+                            headers = mergedHeaders,
+                            provider = providerName
+                        )
                                                 if (resolved.none { it.url == stream.url }) {
                                                     resolved.add(stream)
                                                     // Instant Start: the millisecond the first reliable CDN stream resolves, start playback immediately
