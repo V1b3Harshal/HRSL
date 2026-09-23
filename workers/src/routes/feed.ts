@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { Bindings, normalizeProviderId, MediaSearchResult } from '../types';
+import { Bindings, normalizeProviderId, resolveOttCode, MediaSearchResult } from '../types';
 import { AuraCinemaService } from '../providers/auracinema';
 import { CNCVerseService } from '../providers/cncverse';
 import { PiratexplayService } from '../providers/piratexplay';
@@ -33,7 +33,8 @@ feedRouter.get('/search', async (c) => {
 
     if (providerId === 'cncverse' || providerId === 'cncverse_mobile') {
       const cnc = new CNCVerseService(undefined, d1kv, c.env.STREAM_CACHE);
-      results = await cnc.search(q, ott);
+      const resolvedOtt = resolveOttCode(provider, ott);
+      results = await cnc.search(q, resolvedOtt);
     } else if (providerId === 'piratexplay' || providerId === 'kitsuneanime') {
       const px = new PiratexplayService(d1kv, c.env.STREAM_CACHE);
       results = await px.search(q, page);
@@ -72,7 +73,8 @@ feedRouter.get('/details/:id', async (c) => {
   try {
     if (providerId === 'cncverse' || providerId === 'cncverse_mobile') {
       const cnc = new CNCVerseService(undefined, d1kv, c.env.STREAM_CACHE);
-      const details = await cnc.getDetails(id, ott);
+      const resolvedOtt = resolveOttCode(provider, ott);
+      const details = await cnc.getDetails(id, resolvedOtt);
       return c.json({ data: details });
     } else if (providerId === 'piratexplay' || providerId === 'kitsuneanime') {
       const px = new PiratexplayService(d1kv, c.env.STREAM_CACHE);
@@ -119,10 +121,10 @@ feedRouter.get('/discover', async (c) => {
   ]);
 
   const output: Record<string, MediaSearchResult[]> = {
-    auracinema: rAura.status === 'fulfilled' ? rAura.value.filter(x => !ADULT_REGEX.test(x.title)) : [],
-    cncverse_mobile: rCnc.status === 'fulfilled' ? rCnc.value.filter(x => !ADULT_REGEX.test(x.title)) : [],
-    piratexplay: rPx.status === 'fulfilled' ? rPx.value.filter(x => !ADULT_REGEX.test(x.title)) : [],
-    fourkhdhub: rUhd.status === 'fulfilled' ? rUhd.value.filter(x => !ADULT_REGEX.test(x.title)) : []
+    auracinema: rAura.status === 'fulfilled' ? rAura.value.filter((x) => !ADULT_REGEX.test(x.title)) : [],
+    cncverse_mobile: rCnc.status === 'fulfilled' ? rCnc.value.filter((x) => !ADULT_REGEX.test(x.title)) : [],
+    piratexplay: rPx.status === 'fulfilled' ? rPx.value.filter((x) => !ADULT_REGEX.test(x.title)) : [],
+    fourkhdhub: rUhd.status === 'fulfilled' ? rUhd.value.filter((x) => !ADULT_REGEX.test(x.title)) : []
   };
 
   return c.json({ data: output });

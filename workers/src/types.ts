@@ -22,18 +22,62 @@ export type ProviderId =
   | 'onyx4k';
 
 /**
- * Collapse any client-supplied provider label into its canonical wire id.
- * App call sites hand over display names ("Aura Cinema"), so cache keys and
- * provider gates must derive from one normalized form — otherwise a client's
- * seed writes a key its own resolve can never read back.
+ * Resolve OTT service code from provider alias or explicit parameter.
+ * NetMirror OTT mirror codes:
+ * nf = Netflix (Velvet)
+ * pv = Prime Video (Cobalt)
+ * hs = Hotstar (Solaris) / Marvel (Apex) / Star Wars (Cosmos)
+ * dp = Disney+ (Fable) / Pixar (Tooncraft)
+ */
+export function resolveOttCode(provider?: string | null, requestedOtt?: string | null): string {
+  if (requestedOtt && requestedOtt.trim()) {
+    return requestedOtt.trim().toLowerCase();
+  }
+  const p = String(provider ?? '').toLowerCase();
+  if (p.includes('prime') || p.includes('cobalt') || p === 'pv') return 'pv';
+  if (
+    p.includes('hotstar') || p.includes('solaris') ||
+    p.includes('marvel') || p.includes('apex') ||
+    p.includes('starwars') || p.includes('cosmos') || p === 'hs'
+  ) return 'hs';
+  if (
+    p.includes('disney') || p.includes('fable') ||
+    p.includes('pixar') || p.includes('tooncraft') || p === 'dp'
+  ) return 'dp';
+  return 'nf';
+}
+
+/**
+ * Collapse any client-supplied provider label to canonical wire id.
+ * Maps all OTT aliases (velvet, cobalt, solaris, netflix, prime, etc.) to cncverse_mobile.
  */
 export function normalizeProviderId(provider?: string | null): ProviderId {
   const slug = String(provider ?? '')
     .toLowerCase()
-    .replace(/\s+/g, '');
-  // Unknown labels normalize best-effort and are rejected by each route's
-  // provider gate; the cast only carries the label into those comparisons.
-  return (slug || 'auracinema') as ProviderId;
+    .replace(/[^a-z0-9_]/g, '');
+
+  if (
+    slug.includes('netflix') || slug.includes('velvet') ||
+    slug.includes('prime') || slug.includes('cobalt') ||
+    slug.includes('hotstar') || slug.includes('solaris') ||
+    slug.includes('disney') || slug.includes('fable') ||
+    slug.includes('marvel') || slug.includes('apex') ||
+    slug.includes('starwars') || slug.includes('cosmos') ||
+    slug.includes('pixar') || slug.includes('tooncraft') ||
+    slug.includes('cncverse') || slug.includes('netmirror') || slug.includes('net52')
+  ) {
+    return 'cncverse_mobile';
+  }
+  if (slug.includes('piratexplay') || slug.includes('kitsune')) {
+    return 'piratexplay';
+  }
+  if (
+    slug.includes('4khdhub') || slug.includes('fourkhdhub') ||
+    slug.includes('onyx') || slug.includes('uhd') || slug.includes('hdhub4u')
+  ) {
+    return '4khdhub';
+  }
+  return 'auracinema';
 }
 
 export interface StreamHeader {

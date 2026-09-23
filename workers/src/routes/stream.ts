@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { Bindings, StreamResult, normalizeProviderId } from '../types';
+import { Bindings, StreamResult, normalizeProviderId, resolveOttCode } from '../types';
 import { AuraCinemaService } from '../providers/auracinema';
 import { CNCVerseService } from '../providers/cncverse';
 import { PiratexplayService } from '../providers/piratexplay';
@@ -106,7 +106,8 @@ streamRouter.post('/resolve', async (c) => {
       streams = await aura.resolveStreams(cleanSubjectId, season ?? 0, episode ?? 0);
     } else if (providerId === 'cncverse' || providerId === 'cncverse_mobile') {
       const cnc = new CNCVerseService(undefined, d1kv, c.env.STREAM_CACHE);
-      streams = await cnc.resolveStreams(id, body.title || 'Movie', season ?? 0, episode ?? 0, body.ott || 'nf');
+      const ott = resolveOttCode(provider, body.ott);
+      streams = await cnc.resolveStreams(id, body.title || 'Movie', season ?? 0, episode ?? 0, ott);
     } else if (providerId === 'piratexplay' || providerId === 'kitsuneanime') {
       const px = new PiratexplayService(d1kv, c.env.STREAM_CACHE);
       streams = await px.resolveStreams(id);
