@@ -165,17 +165,36 @@ fun DetailsScreen(
                         }
                     }
                     alternativeProviders = results
-                // Predictive Edge Pre-warm: pre-resolves stream in background while user reads title details
+                // Predictive Edge Pre-warm: pre-resolves both active and top alternative streams in background
                 kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
                     try {
-                        val bestAlt = results.firstOrNull { it.providerName.contains("cncverse", true) || it.providerName.contains("velvet", true) } ?: results.firstOrNull()
+                        val sNum = if (isMovie) 0 else 1
+                        val eNum = if (isMovie) 0 else 1
+
+                        // 1. Pre-warm active provider for instant primary Play button playback
+                        val originData = when (val resp = loadResponse) {
+                            is TvSeriesLoadResponse -> resp.episodes.firstOrNull()?.data ?: activeUrl
+                            else -> activeUrl
+                        }
+                        com.v1b3.hrsl.core.cache.EdgeCacheClient.resolveFromEdge(
+                            provider = activeProviderName,
+                            id = originData,
+                            season = sNum,
+                            episode = eNum,
+                            title = mediaTitle
+                        )
+
+                        // 2. Pre-warm top alternative provider for zero-latency server switching
+                        val bestAlt = results.firstOrNull {
+                            !com.v1b3.hrsl.core.providers.ProviderRegistry.isProviderMatch(it.providerName, activeProviderName)
+                        }
                         if (bestAlt != null) {
                             val targetData = bestAlt.getEpisodeData(1, 1) ?: bestAlt.detailsUrl
                             com.v1b3.hrsl.core.cache.EdgeCacheClient.resolveFromEdge(
                                 provider = bestAlt.providerName,
                                 id = targetData,
-                                season = if (isMovie) 0 else 1,
-                                episode = if (isMovie) 0 else 1,
+                                season = sNum,
+                                episode = eNum,
                                 title = mediaTitle
                             )
                         }
