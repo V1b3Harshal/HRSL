@@ -1,6 +1,6 @@
 const WEBSHARE_API_URL =
   'https://proxy.webshare.io/api/v2/proxy/list/?mode=direct&page=1&page_size=25';
-const WEBSHARE_TOKEN = 'zzgx11frw4x8qrbk0wjolzkk4knqni6x4o2fx53r';
+const WEBSHARE_TOKEN = 'pafwr4muopu4i3uqm50hahag9vgyo01ok480b6ze';
 
 import type { D1KVAdapter } from '../db/d1kv';
 
@@ -112,27 +112,16 @@ export class ProxyManager {
 
     // Fallback static Webshare pool
     return [
-      {
-        host: '142.111.67.146',
-        port: 5611,
-        username: 'abzfoljz',
-        password: '8uan6evd653b',
-        country: 'JP',
-      },
-      {
-        host: '198.23.243.226',
-        port: 6361,
-        username: 'abzfoljz',
-        password: '8uan6evd653b',
-        country: 'US',
-      },
-      {
-        host: '64.137.96.74',
-        port: 6641,
-        username: 'abzfoljz',
-        password: '8uan6evd653b',
-        country: 'ES',
-      },
+      { host: '142.111.67.146', port: 5611, username: 'gqyhirww', password: 'y09errjl3b1e', country: 'JP' },
+      { host: '198.23.243.226', port: 6361, username: 'gqyhirww', password: 'y09errjl3b1e', country: 'US' },
+      { host: '38.154.185.97', port: 6370, username: 'gqyhirww', password: 'y09errjl3b1e', country: 'US' },
+      { host: '191.96.254.138', port: 6185, username: 'gqyhirww', password: 'y09errjl3b1e', country: 'US' },
+      { host: '64.137.96.74', port: 6641, username: 'gqyhirww', password: 'y09errjl3b1e', country: 'ES' },
+      { host: '31.59.20.176', port: 6754, username: 'gqyhirww', password: 'y09errjl3b1e', country: 'GB' },
+      { host: '45.38.107.97', port: 6014, username: 'gqyhirww', password: 'y09errjl3b1e', country: 'GB' },
+      { host: '198.105.121.200', port: 6462, username: 'gqyhirww', password: 'y09errjl3b1e', country: 'GB' },
+      { host: '84.247.60.125', port: 6095, username: 'gqyhirww', password: 'y09errjl3b1e', country: 'PL' },
+      { host: '31.58.9.4', port: 6077, username: 'gqyhirww', password: 'y09errjl3b1e', country: 'DE' }
     ];
   }
 }

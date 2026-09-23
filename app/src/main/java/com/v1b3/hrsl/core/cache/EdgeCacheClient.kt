@@ -18,6 +18,14 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
+data class EdgeDiscoveredItem(
+    val id: String,
+    val title: String,
+    val provider: String,
+    val type: String = "movie",
+    val poster: String? = null
+)
+
 object EdgeCacheClient {
     private const val TAG = "EdgeCacheClient"
     private val EDGE_BASE = "https://${EdgeSecurityConfig.EDGE_HOSTNAME}"
@@ -30,14 +38,16 @@ object EdgeCacheClient {
     }
 
     /**
-     * Attempts to resolve stream directly from Cloudflare KV Edge Cache.
-     * Returns in ~5-15ms on cache hit.
+     * Resolves streams directly through the Edge API.
+     * Hits Cloudflare Edge Worker /api/v1/stream/resolve.
      */
     suspend fun resolveFromEdge(
         provider: String,
         id: String,
         season: Int = 0,
-        episode: Int = 0
+        episode: Int = 0,
+        title: String? = null,
+        ott: String? = null
     ): List<StreamItem>? = withContext(Dispatchers.IO) {
         try {
             val payload = buildJsonObject {
@@ -45,6 +55,12 @@ object EdgeCacheClient {
                 put("id", id)
                 put("season", season)
                 put("episode", episode)
+                if (!title.isNullOrBlank()) {
+                    put("title", title)
+                }
+                if (!ott.isNullOrBlank()) {
+                    put("ott", ott)
+                }
             }.toString()
 
             val token = com.v1b3.hrsl.core.security.AuthManager.getSessionToken()
@@ -63,7 +79,6 @@ object EdgeCacheClient {
             }
 
             val req = reqBuilder.build()
-
             val resp = httpClient.newCall(req).execute()
             if (resp.isSuccessful) {
                 val bodyStr = resp.body.string()
@@ -94,9 +109,11 @@ object EdgeCacheClient {
 
                 if (streams.isNotEmpty()) {
                     val cacheStatus = resp.header("X-Cache-Status") ?: "UNKNOWN"
-                    Log.i(TAG, "Edge stream cache $cacheStatus for $id: ${streams.size} streams found")
+                    Log.i(TAG, "Edge stream cache [$cacheStatus] for $id: ${streams.size} streams found")
                     return@withContext streams
                 }
+            } else {
+                Log.w(TAG, "Edge stream resolve returned HTTP ${resp.code}: ${resp.body.string()}")
             }
         } catch (e: Throwable) {
             Log.w(TAG, "Edge cache lookup failed: ${e.message}")
@@ -105,7 +122,56 @@ object EdgeCacheClient {
     }
 
     /**
-     * Seeds resolved stream URL and headers to Cloudflare KV Edge Cache with native HMAC signature.
+     * Cross-Provider Edge Discovery: queries the Edge API for title matches
+     * across all active providers (AuraCinema, NetMirror/CNCVerse, Piratexplay, 4KHDHub).
+     */
+    suspend fun discoverFromEdge(
+        title: String
+    ): Map<String, List<EdgeDiscoveredItem>> = withContext(Dispatchers.IO) {
+        val result = mutableMapOf<String, List<EdgeDiscoveredItem>>()
+        try {
+            val token = com.v1b3.hrsl.core.security.AuthManager.getSessionToken()
+            val deviceId = com.v1b3.hrsl.core.security.AuthManager.getDeviceId()
+
+            val url = "$EDGE_BASE/api/v1/feed/discover?title=${java.net.URLEncoder.encode(title, "UTF-8")}"
+            val reqBuilder = Request.Builder()
+                .url(url)
+                .get()
+                .header("User-Agent", "HRSL/1.0")
+
+            if (!token.isNullOrBlank()) {
+                reqBuilder.header("Authorization", "Bearer $token")
+            }
+            if (!deviceId.isNullOrBlank()) {
+                reqBuilder.header("X-Device-Id", deviceId)
+            }
+
+            val resp = httpClient.newCall(reqBuilder.build()).execute()
+            if (resp.isSuccessful) {
+                val root = json.parseToJsonElement(resp.body.string()).jsonObject
+                val data = root["data"]?.jsonObject
+                data?.forEach { (providerKey, itemsElement) ->
+                    val items = mutableListOf<EdgeDiscoveredItem>()
+                    itemsElement.jsonArray.forEach { itemEl ->
+                        val itemObj = itemEl.jsonObject
+                        val id = itemObj["id"]?.jsonPrimitive?.content ?: return@forEach
+                        val t = itemObj["title"]?.jsonPrimitive?.content ?: return@forEach
+                        val p = itemObj["provider"]?.jsonPrimitive?.content ?: providerKey
+                        val type = itemObj["type"]?.jsonPrimitive?.content ?: "movie"
+                        val poster = itemObj["poster"]?.jsonPrimitive?.content
+                        items.add(EdgeDiscoveredItem(id, t, p, type, poster))
+                    }
+                    result[providerKey] = items
+                }
+            }
+        } catch (e: Throwable) {
+            Log.w(TAG, "Edge discovery error: ${e.message}")
+        }
+        result
+    }
+
+    /**
+     * Seeds resolved stream URL and headers to Cloudflare Edge Cache using native HMAC signature.
      */
     suspend fun seedToEdge(
         provider: String,
@@ -114,7 +180,7 @@ object EdgeCacheClient {
         episode: Int = 0,
         streamUrl: String,
         headers: Map<String, String> = emptyMap()
-    ) = withContext(Dispatchers.IO) {
+    ): Unit = withContext(Dispatchers.IO) {
         try {
             val headersObj = buildJsonObject {
                 headers.forEach { (k, v) -> put(k, v) }
@@ -151,15 +217,14 @@ object EdgeCacheClient {
             }
 
             val req = reqBuilder.build()
-
             val resp = httpClient.newCall(req).execute()
             if (resp.isSuccessful) {
                 Log.i(TAG, "Seeded stream to Cloudflare D1: HTTP ${resp.code}")
             } else {
-                Log.w(TAG, "Edge seed rejected: HTTP ${resp.code}")
+                Log.w(TAG, "Failed to seed stream: HTTP ${resp.code} ${resp.body.string()}")
             }
         } catch (e: Throwable) {
-            Log.w(TAG, "Edge seed failed: ${e.message}")
+            Log.w(TAG, "Seed stream error: ${e.message}")
         }
     }
 }

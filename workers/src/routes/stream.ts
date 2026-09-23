@@ -1,6 +1,9 @@
 import { Hono } from 'hono';
 import { Bindings, StreamResult, normalizeProviderId } from '../types';
 import { AuraCinemaService } from '../providers/auracinema';
+import { CNCVerseService } from '../providers/cncverse';
+import { PiratexplayService } from '../providers/piratexplay';
+import { FourKHDHubService } from '../providers/fourkhdhub';
 import { D1StreamStore, D1KVAdapter } from '../db/d1kv';
 
 export const streamRouter = new Hono<{ Bindings: Bindings }>();
@@ -37,7 +40,6 @@ async function verifyAppSignature(
   const expectedHex = Array.from(new Uint8Array(signatureBytes))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
-
   return timingSafeEqual(expectedHex.toLowerCase(), sigHex.trim().toLowerCase());
 }
 
@@ -46,6 +48,8 @@ interface StreamResolveRequest {
   id: string;
   season?: number;
   episode?: number;
+  title?: string;
+  ott?: string;
 }
 
 streamRouter.post('/resolve', async (c) => {
@@ -81,38 +85,40 @@ streamRouter.post('/resolve', async (c) => {
   // 2. Cache Miss: Resolve upstream via proxy pool
   c.header('X-Cache-Status', 'MISS');
   let streams: StreamResult[] = [];
+  const d1kv = c.env.DB ? new D1KVAdapter(c.env.DB) : undefined;
 
-  const isAuraCinema = providerId === 'auracinema';
-
-  if (isAuraCinema) {
-    const aura = new AuraCinemaService(
-      undefined,
-      c.env.DB ? new D1KVAdapter(c.env.DB) : undefined,
-      c.env.STREAM_CACHE
-    );
-
-    let cleanSubjectId = id.trim();
-    if (cleanSubjectId.includes('/')) {
-      cleanSubjectId = cleanSubjectId.substring(cleanSubjectId.lastIndexOf('/') + 1);
-    }
-    if (cleanSubjectId.includes('?')) {
-      cleanSubjectId = cleanSubjectId.substring(0, cleanSubjectId.indexOf('?'));
-    }
-    if (cleanSubjectId.includes('|')) {
-      cleanSubjectId = cleanSubjectId.split('|')[0];
-    }
-    if (cleanSubjectId.includes(',')) {
-      cleanSubjectId = cleanSubjectId.split(',')[0];
-    }
-
-    try {
+  try {
+    if (providerId === 'auracinema') {
+      const aura = new AuraCinemaService(undefined, d1kv, c.env.STREAM_CACHE);
+      let cleanSubjectId = id.trim();
+      if (cleanSubjectId.includes('/')) {
+        cleanSubjectId = cleanSubjectId.substring(cleanSubjectId.lastIndexOf('/') + 1);
+      }
+      if (cleanSubjectId.includes('?')) {
+        cleanSubjectId = cleanSubjectId.substring(0, cleanSubjectId.indexOf('?'));
+      }
+      if (cleanSubjectId.includes('|')) {
+        cleanSubjectId = cleanSubjectId.split('|')[0];
+      }
+      if (cleanSubjectId.includes(',')) {
+        cleanSubjectId = cleanSubjectId.split(',')[0];
+      }
       streams = await aura.resolveStreams(cleanSubjectId, season ?? 0, episode ?? 0);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'AuraCinema resolver error';
-      return c.json({ error: msg }, 502);
+    } else if (providerId === 'cncverse' || providerId === 'cncverse_mobile') {
+      const cnc = new CNCVerseService(undefined, d1kv, c.env.STREAM_CACHE);
+      streams = await cnc.resolveStreams(id, body.title || 'Movie', season ?? 0, episode ?? 0, body.ott || 'nf');
+    } else if (providerId === 'piratexplay' || providerId === 'kitsuneanime') {
+      const px = new PiratexplayService(d1kv, c.env.STREAM_CACHE);
+      streams = await px.resolveStreams(id);
+    } else if (providerId === '4khdhub' || providerId === 'onyx4k') {
+      const uhd = new FourKHDHubService(d1kv, c.env.STREAM_CACHE);
+      streams = await uhd.resolveStreams(id);
+    } else {
+      return c.json({ error: `Provider '${provider}' not supported on direct edge resolver` }, 400);
     }
-  } else {
-    return c.json({ error: `Provider '${provider}' not supported on direct resolver` }, 400);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Stream resolution error';
+    return c.json({ error: msg }, 502);
   }
 
   if (streams.length === 0) {
