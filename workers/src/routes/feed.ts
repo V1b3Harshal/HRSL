@@ -5,6 +5,7 @@ import { CNCVerseService } from '../providers/cncverse';
 import { PiratexplayService } from '../providers/piratexplay';
 import { FourKHDHubService } from '../providers/fourkhdhub';
 import { D1KVAdapter } from '../db/d1kv';
+import { ProxyManager } from '../proxy/manager';
 
 const ADULT_REGEX =
   /\b(18\s*\+|18\s*plus|xxx|porn\w*|erotic\w*|erotica|jav|hentai|nsfw|ullu|kooku|primeplay|rabbit\s*movies|fliz|hot\s*shots|hot\s*web\s*series|hot\s*web|hot\s*romance|erotic\s*romance|adult\s*romance|chikooflix|desipapa|boon|neonx|uncensored\s*(?:adult|video|episodes?|clip|movie|scenes?)|uncensored|desi\s*bhabhi|bhabhi|aunty|savita\s*bhabhi|sexy?\s*(?:video|clip|scene|movie)?|hot\s*scenes?|bold\s*scenes?|unrated\s*(?:version|edition|scenes?)|mms|webcam|nude|naked|strip\s*(?:club|show|tease)?|escort|call\s*girl|gupchup|hunters|cinemadaddi|mangoflix|besharams|redprime|moodfresh|hitprime)\b/i;
@@ -128,4 +129,77 @@ feedRouter.get('/discover', async (c) => {
   };
 
   return c.json({ data: output });
+});
+/**
+ * Unified Provider Health & Diagnostics Probe
+ * GET /health
+ */
+feedRouter.get('/health', async (c) => {
+  const d1kv = c.env.DB ? new D1KVAdapter(c.env.DB) : undefined;
+  const pm = new ProxyManager();
+  const startTime = Date.now();
+
+  const [cncHealth, pxHealth, uhdHealth, proxies] = await Promise.allSettled([
+    // 1. CNCVerse Render backend
+    (async () => {
+      const t0 = Date.now();
+      const res = await fetch('https://hrsl1.onrender.com/api/cookie', { signal: AbortSignal.timeout(6000) });
+      const json = (await res.json()) as { success?: boolean; cookie_present?: boolean; cookie_timestamp?: number };
+      return {
+        status: res.ok && json.success ? 'healthy' : 'degraded',
+        httpCode: res.status,
+        latencyMs: Date.now() - t0,
+        cookiePresent: json.cookie_present,
+        cookieAgeSec: json.cookie_timestamp ? Math.floor(Date.now() / 1000 - json.cookie_timestamp) : null
+      };
+    })(),
+
+    // 2. Piratexplay
+    (async () => {
+      const t0 = Date.now();
+      const res = await fetch('https://piratexplay.cc', {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(6000)
+      });
+      return {
+        status: res.ok ? 'healthy' : 'degraded',
+        httpCode: res.status,
+        latencyMs: Date.now() - t0
+      };
+    })(),
+
+    // 3. 4KHDHub
+    (async () => {
+      const t0 = Date.now();
+      const res = await fetch('https://new6.hdhub4u.cl', {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(6000)
+      });
+      return {
+        status: res.ok ? 'healthy' : 'degraded',
+        httpCode: res.status,
+        latencyMs: Date.now() - t0
+      };
+    })(),
+
+    // 4. Webshare Proxy Pool
+    (async () => {
+      const p = await pm.getProxies(d1kv, c.env.STREAM_CACHE);
+      return {
+        poolSize: p.length,
+        status: p.length > 0 ? 'healthy' : 'empty'
+      };
+    })()
+  ]);
+
+  return c.json({
+    status: 'ok',
+    totalProbeTimeMs: Date.now() - startTime,
+    providers: {
+      cncverse: cncHealth.status === 'fulfilled' ? cncHealth.value : { status: 'error', reason: String(cncHealth.reason) },
+      piratexplay: pxHealth.status === 'fulfilled' ? pxHealth.value : { status: 'error', reason: String(pxHealth.reason) },
+      fourkhdhub: uhdHealth.status === 'fulfilled' ? uhdHealth.value : { status: 'error', reason: String(uhdHealth.reason) },
+      proxyPool: proxies.status === 'fulfilled' ? proxies.value : { status: 'error', reason: String(proxies.reason) }
+    }
+  });
 });

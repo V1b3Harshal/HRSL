@@ -51,6 +51,48 @@ interface StreamResolveRequest {
   title?: string;
   ott?: string;
 }
+/**
+ * Checks whether cached streams are valid and unexpired.
+ * For NetMirror / CNCVerse URLs, extracts epoch timestamp from `in=` parameter.
+ * If within 120s of expiring or already expired, returns false.
+ */
+function areStreamsUnexpired(streams: StreamResult[]): boolean {
+  if (!streams || streams.length === 0) return false;
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  for (const s of streams) {
+    if (!s.url) return false;
+    const match = /(?:in=|%3A%3A)(\d{10})(?:%3A%3A|::)/i.exec(s.url) || /::(\d{10})::/i.exec(s.url);
+    if (match && match[1]) {
+      const epochSec = parseInt(match[1], 10);
+      if (nowSec >= epochSec - 120) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * Calculates safety-bounded TTL based on token epoch.
+ */
+function calculateStreamTtl(streams: StreamResult[], defaultTtl = 7200): number {
+  const nowSec = Math.floor(Date.now() / 1000);
+  let minTtl = defaultTtl;
+
+  for (const s of streams) {
+    const match = /(?:in=|%3A%3A)(\d{10})(?:%3A%3A|::)/i.exec(s.url) || /::(\d{10})::/i.exec(s.url);
+    if (match && match[1]) {
+      const epochSec = parseInt(match[1], 10);
+      const remainingSec = epochSec - nowSec - 180; // 3-minute safety buffer
+      if (remainingSec > 60 && remainingSec < minTtl) {
+        minTtl = remainingSec;
+      }
+    }
+  }
+  return Math.max(60, minTtl);
+}
+
 
 streamRouter.post('/resolve', async (c) => {
   const body = await c.req.json<StreamResolveRequest>().catch(() => null);
@@ -61,29 +103,38 @@ streamRouter.post('/resolve', async (c) => {
   const { provider, id, season, episode } = body;
   const providerId = normalizeProviderId(provider);
   const cacheKey = `stream:${providerId}:${id}:${season ?? 0}:${episode ?? 0}`;
-
+  const startTime = Date.now();
   // 1. Check L1 Memory & L2 D1 Database Cache
   if (c.env.DB) {
     const d1StreamStore = new D1StreamStore(c.env.DB);
     const cached = await d1StreamStore.getStream(cacheKey);
     if (cached && cached.length > 0) {
-      c.header('X-Cache-Status', 'HIT');
-      c.header('X-Cache-Backend', 'D1');
-      return c.json({ data: cached });
+      if (areStreamsUnexpired(cached)) {
+        c.header('X-Cache-Status', 'HIT');
+        c.header('X-Cache-Backend', 'D1');
+        c.header('X-Resolved-By', providerId);
+        c.header('X-Resolution-Time-Ms', String(Date.now() - startTime));
+        return c.json({ data: cached });
+      }
+      c.header('X-Cache-Status', 'STALE_EXPIRED');
     }
   } else if (c.env.STREAM_CACHE) {
     try {
       const cached = await c.env.STREAM_CACHE.get(cacheKey, 'json');
-      if (cached) {
-        c.header('X-Cache-Status', 'HIT');
-        c.header('X-Cache-Backend', 'KV');
-        return c.json({ data: cached as StreamResult[] });
+      if (cached && Array.isArray(cached) && cached.length > 0) {
+        if (areStreamsUnexpired(cached as StreamResult[])) {
+          c.header('X-Cache-Status', 'HIT');
+          c.header('X-Cache-Backend', 'KV');
+          c.header('X-Resolved-By', providerId);
+          c.header('X-Resolution-Time-Ms', String(Date.now() - startTime));
+          return c.json({ data: cached as StreamResult[] });
+        }
+        c.header('X-Cache-Status', 'STALE_EXPIRED');
       }
     } catch {}
   }
 
-  // 2. Cache Miss: Resolve upstream via proxy pool
-  c.header('X-Cache-Status', 'MISS');
+  // 2. Cache Miss: Resolve upstream proxy pool
   let streams: StreamResult[] = [];
   const d1kv = c.env.DB ? new D1KVAdapter(c.env.DB) : undefined;
 
@@ -121,12 +172,12 @@ streamRouter.post('/resolve', async (c) => {
     const msg = err instanceof Error ? err.message : 'Stream resolution error';
     return c.json({ error: msg }, 502);
   }
-
   if (streams.length === 0) {
-    return c.json({ error: 'No streamable links found for this title' }, 404);
+    return c.json({ error: 'No streamable links found for title' }, 404);
   }
 
-  // 3. Save to D1 (TTL: 2 hours = 7200s)
+  // 3. Save to D1 / KV with safety-bounded TTL
+  const calculatedTtl = calculateStreamTtl(streams, 7200);
   if (c.env.DB) {
     const d1StreamStore = new D1StreamStore(c.env.DB);
     await d1StreamStore.putStream(
@@ -136,16 +187,20 @@ streamRouter.post('/resolve', async (c) => {
       season ?? 0,
       episode ?? 0,
       streams,
-      7200
+      calculatedTtl
     );
   } else if (c.env.STREAM_CACHE) {
     try {
       await c.env.STREAM_CACHE.put(cacheKey, JSON.stringify(streams), {
-        expirationTtl: 7200,
+        expirationTtl: calculatedTtl
       });
     } catch {}
   }
 
+  c.header('X-Cache-Status', c.res.headers.get('X-Cache-Status') || 'MISS');
+  c.header('X-Resolved-By', providerId);
+  c.header('X-Resolution-Time-Ms', String(Date.now() - startTime));
+  c.header('X-Stream-Ttl', String(calculatedTtl));
   return c.json({ data: streams });
 });
 
@@ -184,19 +239,6 @@ streamRouter.post('/seed', async (c) => {
   const providerId = normalizeProviderId(body.provider);
   const cacheKey = `stream:${providerId}:${body.id}:${body.season ?? 0}:${body.episode ?? 0}`;
 
-  // Parse epoch expiration from stream URL (e.g. ?in=...::1788859204::...)
-  let ttl = 7200; // Default 2h fallback
-  const firstUrl = body.streamUrl || (body.streams && body.streams[0]?.url) || '';
-  const match = firstUrl.match(/::(\d{10})::/);
-  if (match) {
-    const epochSec = parseInt(match[1], 10);
-    const nowSec = Math.floor(Date.now() / 1000);
-    const diff = epochSec - nowSec - 300; // 5-minute safety margin
-    if (diff > 60) {
-      ttl = Math.min(diff, 10800); // Bound at 3 hours max
-    }
-  }
-
   let payload: StreamResult[];
   if (Array.isArray(body.streams) && body.streams.length > 0) {
     payload = body.streams;
@@ -206,13 +248,14 @@ streamRouter.post('/seed', async (c) => {
         url: body.streamUrl!,
         isM3u8: true,
         headers: body.headers || {
-          Referer: 'https://net52.cc',
+          Referer: 'https://net52.cc/',
           'User-Agent':
-            'Mozilla/5.0 (Linux; Android 13; Pixel 5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
-        },
-      },
+            'Mozilla/5.0 (Linux; Android 13; Pixel 5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36'
+        }
+      }
     ];
   }
+  const ttl = calculateStreamTtl(payload, 7200);
 
   if (c.env.DB) {
     const d1StreamStore = new D1StreamStore(c.env.DB);

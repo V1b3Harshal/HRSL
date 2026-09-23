@@ -39,8 +39,8 @@ import com.v1b3.hrsl.core.player.CrossProviderResolver
 import com.v1b3.hrsl.core.player.DiscoveredProvider
 import com.v1b3.hrsl.core.plugins.PluginLoader
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DetailsScreen(
@@ -165,6 +165,22 @@ fun DetailsScreen(
                         }
                     }
                     alternativeProviders = results
+                // Predictive Edge Pre-warm: pre-resolves stream in background while user reads title details
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    try {
+                        val bestAlt = results.firstOrNull { it.providerName.contains("cncverse", true) || it.providerName.contains("velvet", true) } ?: results.firstOrNull()
+                        if (bestAlt != null) {
+                            val targetData = bestAlt.getEpisodeData(1, 1) ?: bestAlt.detailsUrl
+                            com.v1b3.hrsl.core.cache.EdgeCacheClient.resolveFromEdge(
+                                provider = bestAlt.providerName,
+                                id = targetData,
+                                season = if (isMovie) 0 else 1,
+                                episode = if (isMovie) 0 else 1,
+                                title = mediaTitle
+                            )
+                        }
+                    } catch (_: Throwable) {}
+                }
                 } catch (e: Throwable) {
                     Log.e("HRSL-DetailsScreen", "Failed discovering alternatives", e)
                 } finally {
