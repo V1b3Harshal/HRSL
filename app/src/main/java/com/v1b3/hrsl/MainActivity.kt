@@ -409,15 +409,29 @@ class MainActivity : AppCompatActivity() {
                                         modifier = Modifier.padding(horizontal = 32.dp)
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
-                                    Button(
-                                        onClick = { navController.popBackStack() },
-                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                                        shape = RoundedCornerShape(8.dp)
-                                    ) {
-                                        Text("Choose Another Server")
+                            Button(
+                                onClick = {
+                                    lifecycleScope.launch(Dispatchers.IO) {
+                                        val alt = com.v1b3.hrsl.core.player.CrossProviderResolver.discoverAlternativeProviders(
+                                            title = title,
+                                            currentProvider = providerName,
+                                            isMovie = (season == 0 && episode == 0)
+                                        ).firstOrNull()
+                                        withContext(Dispatchers.Main) {
+                                            if (alt != null) {
+                                                navController.previousBackStackEntry?.savedStateHandle?.set("last_played_provider", alt.providerName)
+                                            }
+                                            navController.popBackStack()
+                                        }
                                     }
-                                }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text("Switch to Alternate Server")
                             }
+                        }
+                    }
                         } else {
                             Media3PlayerSurface(
                                 streams = streamList,
