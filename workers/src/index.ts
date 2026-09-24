@@ -232,11 +232,20 @@ export default {
   async scheduled(event: ScheduledEvent, env: Bindings, ctx: ExecutionContext) {
     ctx.waitUntil(
       (async () => {
-        if (env.DB) {
-          await D1StreamStore.purgeExpired(env.DB);
-        }
+        // 1. Purge expired streams and run proxy health check
+        if (env.DB) await D1StreamStore.purgeExpired(env.DB);
         const d1kv = env.DB ? new D1KVAdapter(env.DB) : undefined;
         await runProxyHealthCheck(d1kv, env.STREAM_CACHE);
+
+        // 2. Render Keepalive Ping: Pings hrsl1.onrender.com every 10m to prevent free tier spin-down
+        try {
+          await fetch('https://hrsl1.onrender.com/api/cookie', {
+            headers: { 'User-Agent': 'HRSL-Worker-KeepAlive/1.0' },
+            signal: AbortSignal.timeout(10000),
+          });
+        } catch (e) {
+          console.warn('Render keepalive ping failed:', e);
+        }
       })()
     );
   },

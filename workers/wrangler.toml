@@ -19,4 +19,4 @@ database_name = "hrsl-cache"
 database_id = "0773ad8d-83f6-4bbb-850e-2caa083d7ea2"
 
 [triggers]
-crons = ["0 */2 * * *"]
+crons = ["*/10 * * * *"]
