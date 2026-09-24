@@ -106,9 +106,39 @@ fun SearchScreen(
                         val activeProviders = PluginLoader.loadedProviders
                         val collected = java.util.Collections.synchronizedList(mutableListOf<ProviderSearchResult>())
 
-                        coroutineScope {
-                            activeProviders.forEach { p ->
-                                launch {
+            coroutineScope {
+                // 1. Parallel Edge Multi-OTT Search (Netflix, Prime, Hotstar, Disney+, 4KHDHub, Piratexplay)
+                launch {
+                    try {
+                        val edgeMap = com.v1b3.hrsl.core.cache.EdgeCacheClient.discoverFromEdge(trimmed)
+                        edgeMap.forEach { (provKey, items) ->
+                            val mappedEdge = items.map { item ->
+                            @Suppress("DEPRECATION_ERROR")
+                            val searchResp = com.lagradost.cloudstream3.MovieSearchResponse(
+                                    name = item.title,
+                                    url = item.id,
+                                    apiName = provKey,
+                                    type = if (item.type == "tv") com.lagradost.cloudstream3.TvType.TvSeries else com.lagradost.cloudstream3.TvType.Movie,
+                                    posterUrl = item.poster
+                                )
+                                ProviderSearchResult(searchResp, provKey)
+                            }
+                            if (mappedEdge.isNotEmpty()) {
+                                collected.addAll(mappedEdge)
+                                withContext(Dispatchers.Main) {
+                                    val distinct = collected.toList()
+                                        .distinctBy { "${it.providerName}:${it.item.url}" }
+                                        .sortedBy { com.v1b3.hrsl.core.providers.ProviderRegistry.getRank(it.providerName) }
+                                    results = distinct
+                                }
+                            }
+                        }
+                    } catch (_: Throwable) {}
+                }
+
+                // 2. In-memory local providers
+                activeProviders.forEach { p ->
+                    launch {
                                     try {
                                         withTimeoutOrNull(4000L) {
                                             val isScraper = com.v1b3.hrsl.core.filter.ContentFilter.isScraperProvider(p.name)

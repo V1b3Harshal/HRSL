@@ -352,23 +352,45 @@ class MainActivity : AppCompatActivity() {
                                             streamList = sorted
                                             isLoading = false
                                             val primary = sorted.first()
-                                            if (!seeded) {
-                                                seeded = true
-                                                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-                                                    EdgeCacheClient.seedToEdge(
-                                                        provider = providerName,
-                                                        id = data,
-                                                        season = season,
-                                                        episode = episode,
-                                                        streamUrl = primary.url,
-                                                        headers = primary.headers
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        Log.e(TAG, "Provider '$providerName' not found!")
-                                    }
+                        if (!seeded) {
+                            seeded = true
+                            kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                                EdgeCacheClient.seedToEdge(
+                                    provider = providerName,
+                                    id = data,
+                                    season = season,
+                                    episode = episode,
+                                    streamUrl = primary.url,
+                                    headers = primary.headers
+                                )
+                            }
+                        }
+                    } else {
+                        Log.i(TAG, "Provider '$providerName' yielded 0 streams for '$title'. Initiating failover...")
+                        val alternatives = com.v1b3.hrsl.core.player.CrossProviderResolver.discoverAlternativeProviders(
+                            title = title,
+                            currentProvider = providerName,
+                            isMovie = (season == 0 && episode == 0)
+                        )
+                        for (alt in alternatives) {
+                            if (com.v1b3.hrsl.core.providers.ProviderRegistry.isProviderMatch(alt.providerName, providerName)) continue
+                            val altStreams = com.v1b3.hrsl.core.player.CrossProviderResolver.resolveStreamsForDiscoveredProvider(
+                                discovered = alt,
+                                title = title,
+                                season = season,
+                                episode = episode
+                            )
+                            if (altStreams.isNotEmpty()) {
+                                streamList = prioritizeStreams(altStreams)
+                                lastPlayedProvider = alt.providerName
+                                Log.i(TAG, "Seamlessly hot-swapped to fallback server: ${alt.displayName}")
+                                break
+                            }
+                        }
+                    }
+                } else {
+                    Log.e(TAG, "Provider '$providerName' not found!")
+                }
                                 } catch (e: Throwable) {
                                     Log.e(TAG, "Failed to resolve stream for $data", e)
                                 }

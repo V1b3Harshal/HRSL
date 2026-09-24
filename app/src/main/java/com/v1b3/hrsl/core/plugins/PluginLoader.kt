@@ -280,7 +280,9 @@ object PluginLoader {
     }
 
     fun getProvider(name: String): MainAPI? {
-        return loadedProviders.firstOrNull { it.name.equals(name, ignoreCase = true) }
+        return loadedProviders.firstOrNull { com.v1b3.hrsl.core.providers.ProviderRegistry.isProviderMatch(it.name, name) }
+            ?: APIHolder.allProviders.firstOrNull { com.v1b3.hrsl.core.providers.ProviderRegistry.isProviderMatch(it.name, name) }
+            ?: loadedProviders.firstOrNull { it.name.equals(name, ignoreCase = true) }
             ?: APIHolder.allProviders.firstOrNull { it.name.equals(name, ignoreCase = true) }
     }
 
