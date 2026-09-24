@@ -99,10 +99,27 @@ streamRouter.post('/resolve', async (c) => {
   if (!body || !body.id) {
     return c.json({ error: 'Missing required field: id' }, 400);
   }
+  let rawId = (body.id || '').trim();
+  let cleanId = rawId;
+  let parsedTitle = body.title;
 
-  const { provider, id, season, episode } = body;
+  if (rawId.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(rawId) as { id?: string; title?: string; t?: string };
+      if (parsed.id) cleanId = String(parsed.id).trim();
+      if (!parsedTitle) parsedTitle = parsed.title || parsed.t;
+    } catch {
+      const match = /"id"\s*:\s*["']?([^"'}]+)["']?/.exec(rawId);
+      if (match) cleanId = match[1].trim();
+    }
+  }
+  if (cleanId.includes('|')) {
+    cleanId = cleanId.split('|')[0].trim();
+  }
+
+  const { provider, season, episode } = body;
   const providerId = normalizeProviderId(provider);
-  const cacheKey = `stream:${providerId}:${id}:${season ?? 0}:${episode ?? 0}`;
+  const cacheKey = `stream:${providerId}:${cleanId}:${season ?? 0}:${episode ?? 0}`;
   const startTime = Date.now();
   // 1. Check L1 Memory & L2 D1 Database Cache
   if (c.env.DB) {
@@ -141,7 +158,7 @@ streamRouter.post('/resolve', async (c) => {
   try {
     if (providerId === 'auracinema') {
       const aura = new AuraCinemaService(undefined, d1kv, c.env.STREAM_CACHE);
-      let cleanSubjectId = id.trim();
+      let cleanSubjectId = cleanId;
       if (cleanSubjectId.includes('/')) {
         cleanSubjectId = cleanSubjectId.substring(cleanSubjectId.lastIndexOf('/') + 1);
       }
@@ -158,13 +175,13 @@ streamRouter.post('/resolve', async (c) => {
     } else if (providerId === 'cncverse' || providerId === 'cncverse_mobile') {
       const cnc = new CNCVerseService(undefined, d1kv, c.env.STREAM_CACHE);
       const ott = resolveOttCode(provider, body.ott);
-      streams = await cnc.resolveStreams(id, body.title || 'Movie', season ?? 0, episode ?? 0, ott);
+      streams = await cnc.resolveStreams(cleanId, parsedTitle || 'Movie', season ?? 0, episode ?? 0, ott);
     } else if (providerId === 'piratexplay' || providerId === 'kitsuneanime') {
       const px = new PiratexplayService(d1kv, c.env.STREAM_CACHE);
-      streams = await px.resolveStreams(id);
+      streams = await px.resolveStreams(cleanId);
     } else if (providerId === '4khdhub' || providerId === 'onyx4k') {
       const uhd = new FourKHDHubService(d1kv, c.env.STREAM_CACHE);
-      streams = await uhd.resolveStreams(id);
+      streams = await uhd.resolveStreams(cleanId);
     } else {
       return c.json({ error: `Provider '${provider}' not supported on direct edge resolver` }, 400);
     }
@@ -183,7 +200,7 @@ streamRouter.post('/resolve', async (c) => {
     await d1StreamStore.putStream(
       cacheKey,
       providerId,
-      id,
+      cleanId,
       season ?? 0,
       episode ?? 0,
       streams,

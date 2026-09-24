@@ -50,13 +50,28 @@ object EdgeCacheClient {
         ott: String? = null
     ): List<StreamItem>? = withContext(Dispatchers.IO) {
         try {
+            var cleanId = id.trim()
+            var extractedTitle = title
+            if (cleanId.startsWith("{")) {
+                try {
+                    val root = org.json.JSONObject(cleanId)
+                    cleanId = root.optString("id", cleanId)
+                if (extractedTitle.isNullOrBlank()) {
+                    extractedTitle = if (root.has("title")) root.getString("title") else if (root.has("t")) root.getString("t") else null
+                }
+                } catch (_: Throwable) {}
+            }
+            if (cleanId.contains("|")) {
+                cleanId = cleanId.substringBefore("|").trim()
+            }
+
             val payload = buildJsonObject {
                 put("provider", provider.lowercase().trim())
-                put("id", id)
+                put("id", cleanId)
                 put("season", season)
                 put("episode", episode)
-                if (!title.isNullOrBlank()) {
-                    put("title", title)
+                if (!extractedTitle.isNullOrBlank()) {
+                    put("title", extractedTitle)
                 }
                 if (!ott.isNullOrBlank()) {
                     put("ott", ott)

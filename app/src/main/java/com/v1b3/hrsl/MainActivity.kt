@@ -205,9 +205,9 @@ class MainActivity : AppCompatActivity() {
                             isLoading = true
                             withContext(Dispatchers.IO) {
                                 try {
-                                    // 1. Fast-Path: Check Cloudflare KV Edge Cache
-                                    val cached = EdgeCacheClient.resolveFromEdge(providerName, data, season, episode)
-                                    if (!cached.isNullOrEmpty()) {
+                    // 1. Fast-Path: Check Cloudflare Edge Cache
+                    val cached = EdgeCacheClient.resolveFromEdge(providerName, data, season, episode, title = title)
+                    if (!cached.isNullOrEmpty()) {
                                         streamList = cached
                                         isLoading = false
                                         return@withContext
