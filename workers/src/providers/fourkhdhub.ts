@@ -132,8 +132,8 @@ export class FourKHDHubService {
     const html = await res.text();
     const results: StreamResult[] = [];
 
-    // Extract streaming and cloud links (hdstream4u, hubcloud, pixeldrain)
-    const linkRegex = /href="([^"]+(?:hdstream4u\.com|hubcloud\.[a-z]+|pixeldrain\.com)\/[^"]+)"/gi;
+    // Extract streaming and cloud links (hdstream4u, hubcloud, hubcdn, hubstream, hubdrive, hblinks, pixeldrain)
+    const linkRegex = /href="([^"]+(?:hdstream4u\.com|hubcloud\.[a-z]+|hubcdn\.[a-z]+|hubstream\.[a-z]+|hubdrive\.[a-z]+|hblinks\.[a-z]+|pixeldrain\.com)\/[^"]+)"/gi;
     let lMatch: RegExpExecArray | null;
 
     const discoveredUrls: string[] = [];

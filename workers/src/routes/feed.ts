@@ -114,24 +114,34 @@ feedRouter.get('/discover', async (c) => {
   const px = new PiratexplayService(d1kv, c.env.STREAM_CACHE);
   const uhd = new FourKHDHubService(d1kv, c.env.STREAM_CACHE);
 
-  const [rNf, rPv, rHs, rDp, rPx, rUhd, rAura] = await Promise.allSettled([
+  const [rNf, rPv, rHs, rPx, rUhd, rAura] = await Promise.allSettled([
     cnc.search(title, 'nf'),
     cnc.search(title, 'pv'),
     cnc.search(title, 'hs'),
-    cnc.search(title, 'dp'),
     px.search(title, 1),
     uhd.search(title),
     aura.search(title, 1),
   ]);
 
+  const nfMatches = rNf.status === 'fulfilled' ? rNf.value.filter((x) => !ADULT_REGEX.test(x.title)) : [];
+  const pvMatches = rPv.status === 'fulfilled' ? rPv.value.filter((x) => !ADULT_REGEX.test(x.title)) : [];
+  const hsMatches = rHs.status === 'fulfilled' ? rHs.value.filter((x) => !ADULT_REGEX.test(x.title)) : [];
+  const pxMatches = rPx.status === 'fulfilled' ? rPx.value.filter((x) => !ADULT_REGEX.test(x.title)) : [];
+  const uhdMatches = rUhd.status === 'fulfilled' ? rUhd.value.filter((x) => !ADULT_REGEX.test(x.title)) : [];
+  const auraMatches = rAura.status === 'fulfilled' ? rAura.value.filter((x) => !ADULT_REGEX.test(x.title)) : [];
+
   const output: Record<string, MediaSearchResult[]> = {
-    netflixm: rNf.status === 'fulfilled' ? rNf.value.filter((x) => !ADULT_REGEX.test(x.title)) : [],
-    primevideom: rPv.status === 'fulfilled' ? rPv.value.filter((x) => !ADULT_REGEX.test(x.title)) : [],
-    hotstarm: rHs.status === 'fulfilled' ? rHs.value.filter((x) => !ADULT_REGEX.test(x.title)) : [],
-    disneym: rDp.status === 'fulfilled' ? rDp.value.filter((x) => !ADULT_REGEX.test(x.title)) : [],
-    piratexplay: rPx.status === 'fulfilled' ? rPx.value.filter((x) => !ADULT_REGEX.test(x.title)) : [],
-    fourkhdhub: rUhd.status === 'fulfilled' ? rUhd.value.filter((x) => !ADULT_REGEX.test(x.title)) : [],
-    auracinema: rAura.status === 'fulfilled' ? rAura.value.filter((x) => !ADULT_REGEX.test(x.title)) : [],
+    netflixm: nfMatches,
+    velvetm: nfMatches,
+    primevideom: pvMatches,
+    cobaltm: pvMatches,
+    hotstarm: hsMatches,
+    solarism: hsMatches,
+    disneym: hsMatches,
+    fablem: hsMatches,
+    piratexplay: pxMatches,
+    fourkhdhub: uhdMatches,
+    auracinema: auraMatches,
   };
 
   return c.json({ data: output });
