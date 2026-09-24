@@ -201,9 +201,20 @@ object EdgeCacheClient {
                 headers.forEach { (k, v) -> put(k, v) }
             }
 
+            var cleanId = id.trim()
+            if (cleanId.startsWith("{")) {
+                try {
+                    val root = org.json.JSONObject(cleanId)
+                    cleanId = root.optString("id", cleanId)
+                } catch (_: Throwable) {}
+            }
+            if (cleanId.contains("|")) {
+                cleanId = cleanId.substringBefore("|").trim()
+            }
+
             val payload = buildJsonObject {
                 put("provider", provider.lowercase().trim())
-                put("id", id)
+                put("id", cleanId)
                 put("season", season)
                 put("episode", episode)
                 put("streamUrl", streamUrl)

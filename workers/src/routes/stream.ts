@@ -253,8 +253,23 @@ streamRouter.post('/seed', async (c) => {
     return c.json({ error: 'Missing required fields: id, streamUrl or streams' }, 400);
   }
 
+  let rawSeedId = (body.id || '').trim();
+  let cleanSeedId = rawSeedId;
+  if (rawSeedId.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(rawSeedId) as { id?: string | number };
+      if (parsed.id) cleanSeedId = String(parsed.id).trim();
+    } catch {
+      const match = /"id"\s*:\s*["']?([^"'}]+)["']?/.exec(rawSeedId);
+      if (match) cleanSeedId = match[1].trim();
+    }
+  }
+  if (cleanSeedId.includes('|')) {
+    cleanSeedId = cleanSeedId.split('|')[0].trim();
+  }
+
   const providerId = normalizeProviderId(body.provider);
-  const cacheKey = `stream:${providerId}:${body.id}:${body.season ?? 0}:${body.episode ?? 0}`;
+  const cacheKey = `stream:${providerId}:${cleanSeedId}:${body.season ?? 0}:${body.episode ?? 0}`;
 
   let payload: StreamResult[];
   if (Array.isArray(body.streams) && body.streams.length > 0) {
@@ -272,6 +287,7 @@ streamRouter.post('/seed', async (c) => {
       }
     ];
   }
+
   const ttl = calculateStreamTtl(payload, 7200);
 
   if (c.env.DB) {
@@ -279,16 +295,18 @@ streamRouter.post('/seed', async (c) => {
     await d1StreamStore.putStream(
       cacheKey,
       providerId,
-      body.id,
+      cleanSeedId,
       body.season ?? 0,
       body.episode ?? 0,
       payload,
       ttl
     );
   } else if (c.env.STREAM_CACHE) {
-    await c.env.STREAM_CACHE.put(cacheKey, JSON.stringify(payload), {
-      expirationTtl: ttl,
-    });
+    try {
+      await c.env.STREAM_CACHE.put(cacheKey, JSON.stringify(payload), {
+        expirationTtl: ttl,
+      });
+    } catch {}
   }
 
   return c.json({ success: true, ttl, cacheKey, backend: c.env.DB ? 'D1' : 'KV' });

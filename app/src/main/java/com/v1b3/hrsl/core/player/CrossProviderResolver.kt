@@ -211,17 +211,21 @@ object CrossProviderResolver {
             return@withContext cached
         }
 
+        val discoveredList = mutableListOf<DiscoveredProvider>()
+
         // 1. Query Edge API for universal discovery (0 client bytecode needed)
         val edgeDiscovery = com.v1b3.hrsl.core.cache.EdgeCacheClient.discoverFromEdge(cleanQuery)
         if (edgeDiscovery.isNotEmpty()) {
-            val edgeProviders = mutableListOf<DiscoveredProvider>()
             edgeDiscovery.forEach { (provKey, items) ->
+                if (com.v1b3.hrsl.core.providers.ProviderRegistry.isProviderMatch(provKey, currentProvider)) {
+                    return@forEach
+                }
                 val firstMatch = items.firstOrNull { isTitleMatch(cleanQuery, it.title) } ?: items.firstOrNull()
                 if (firstMatch != null) {
                     val disp = getDisplayName(provKey)
                     val color = getBrandColor(provKey)
                     val badge = getServerQualityBadge(provKey, firstMatch.title)
-                    edgeProviders.add(
+                    discoveredList.add(
                         DiscoveredProvider(
                             providerName = provKey,
                             displayName = disp,
@@ -234,29 +238,33 @@ object CrossProviderResolver {
                     )
                 }
             }
-            if (edgeProviders.isNotEmpty()) {
-                cacheDiscovery(cleanQuery, isMovie, edgeProviders)
-                Log.i(TAG, "Edge discovery returned ${edgeProviders.size} providers for '$cleanQuery'")
-                return@withContext edgeProviders
+        }
+
+        val candidates = getCandidateProviders(currentProvider).filter { cand ->
+            discoveredList.none { isProviderMatch(it.providerName, cand.name) }
+        }
+
+        val localResults = if (candidates.isNotEmpty()) {
+            Log.i(TAG, "Discovering alternative providers for '$cleanQuery' across ${candidates.map { it.name }}")
+            coroutineScope {
+                candidates.map { provider ->
+                    async {
+                        checkAndResolveProvider(provider, cleanQuery, isMovie)
+                    }
+                }.mapNotNull { it.await() }
             }
+        } else {
+            emptyList()
         }
 
-        val candidates = getCandidateProviders(currentProvider)
-        if (candidates.isEmpty()) return@withContext emptyList()
-
-        Log.i(TAG, "Discovering alternative providers '$cleanQuery' across ${candidates.map { it.name }}")
-
-        val results = coroutineScope {
-            candidates.map { provider ->
-                async {
-                    checkAndResolveProvider(provider, cleanQuery, isMovie)
-                }
-            }.mapNotNull { it.await() }
+        val merged = (discoveredList + localResults).distinctBy {
+            com.v1b3.hrsl.core.providers.ProviderRegistry.resolveConfig(it.providerName)?.key ?: it.providerName.lowercase()
         }
+        val sorted = merged.sortedBy { com.v1b3.hrsl.core.providers.ProviderRegistry.getRank(it.providerName) }
 
-        cacheDiscovery(cleanQuery, isMovie, results)
-        Log.i(TAG, "Discovery complete for '$cleanQuery'. Available alternative providers: ${results.map { it.providerName }}")
-        results
+        cacheDiscovery(cleanQuery, isMovie, sorted)
+        Log.i(TAG, "Discovery complete for '$cleanQuery'. Available alternative providers: ${sorted.map { it.providerName }}")
+        sorted
     }
 
     private suspend fun checkAndResolveProvider(

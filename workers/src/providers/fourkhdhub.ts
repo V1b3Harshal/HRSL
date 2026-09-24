@@ -41,8 +41,7 @@ export class FourKHDHubService {
    */
   async search(query: string): Promise<MediaSearchResult[]> {
     const base = await this.getActiveBase();
-    const url = `${base}/?s=${encodeURIComponent(query)}`;
-
+    const url = `${base}/search/${encodeURIComponent(query)}`;
     const res = await fetch(url, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0 Safari/537.36'
